@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>导出文章 | 生活园</title>
+<meta name="description" content="把自己在生活园写的文章导出成 PDF 或长图。">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#FFFFFF">
+<!-- 导出的版式像 GitHub 的 README：白底、无衬线字、标题下一条细线。页面自带样式，不跟着 life.css 的主题和深色模式走 -->
+<style>
+  html { background: #f6f8fa; }
+  body { margin: 0; color: #1f2328; background: #f6f8fa;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", Helvetica, Arial, sans-serif; }
+  .bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 10px 16px; border-bottom: 1px solid #d0d7de; background: #fff; }
+  .bar a { margin-right: auto; color: #0969da; text-decoration: none; font-size: 15px; }
+  .bar button { padding: 6px 14px; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; color: #1f2328;
+    font: inherit; font-size: 15px; cursor: pointer; }
+  .bar button.primary { border-color: #1f883d; background: #1f883d; color: #fff; }
+  .bar button:disabled { opacity: 0.6; cursor: default; }
+  .note { max-width: 800px; margin: 12px auto 0; padding: 0 16px; color: #59636e; font-size: 14px; line-height: 1.7; }
+  .note:empty { display: none; }
+
+  .sheet { box-sizing: border-box; max-width: 800px; margin: 16px auto 40px; padding: 40px 48px 32px;
+    border: 1px solid #d0d7de; border-radius: 6px; background: #fff; font-size: 16px; line-height: 1.75; overflow-wrap: anywhere; }
+  .sheet h1 { margin: 0 0 8px; padding-bottom: 0.3em; border-bottom: 1px solid #d1d9e0; font-size: 2em; font-weight: 600; line-height: 1.3; }
+  .sheet .meta { margin: 0 0 24px; color: #59636e; font-size: 14px; }
+  .sheet .meta span + span::before { content: " · "; }
+  .sheet .body p { margin: 0 0 16px; }
+  .sheet .body h2 { margin: 24px 0 16px; padding-bottom: 0.3em; border-bottom: 1px solid #d1d9e0; font-size: 1.5em; font-weight: 600; line-height: 1.3; }
+  .sheet .body blockquote { margin: 0 0 16px; padding: 0 1em; border-left: 0.25em solid #d1d9e0; color: #59636e; }
+  .sheet .body blockquote p { margin: 0; }
+  .sheet .body hr { height: 0.25em; margin: 24px 0; padding: 0; border: 0; background: #d1d9e0; }
+  .sheet .body img { display: block; max-width: 100%; height: auto; margin: 8px auto; border-radius: 6px; }
+  .sheet .body .caption { margin: 0 0 16px; color: #59636e; font-size: 14px; text-align: center; }
+  .sheet .body a { color: #0969da; text-decoration: none; }
+  .sheet .body strong { font-weight: 600; }
+  .sheet .body .math.display { display: block; margin: 0 0 16px; overflow-x: auto; text-align: center; }
+  .sheet .rights { margin: 24px 0 0; padding: 8px 12px; border-left: 0.25em solid #d1d9e0; color: #59636e; font-size: 14px; }
+  .sheet .source { margin: 32px 0 0; padding-top: 12px; border-top: 1px solid #d1d9e0; color: #59636e; font-size: 13px; }
+  .sheet .source a { color: #59636e; text-decoration: none; }
+  .status { max-width: 800px; margin: 40px auto; padding: 0 16px; color: #59636e; font-size: 16px; }
+
+  /* 截长图时固定成电脑上的宽度，手机上导出的图也和电脑上一样 */
+  .sheet.capturing { width: 800px; max-width: none; margin: 0; border: 0; border-radius: 0; }
+
+  @media (max-width: 600px) {
+    .sheet { margin: 12px 0 32px; padding: 24px 16px; border-width: 1px 0; border-radius: 0; }
+    .sheet h1 { font-size: 1.6em; }
+  }
+
+  @page { size: A4; margin: 16mm 16mm 18mm; }
+  @media print {
+    html, body { background: #fff; }
+    .bar, .note { display: none; }
+    .sheet { max-width: none; margin: 0; padding: 0; border: 0; }
+    .sheet .body img, .sheet .body blockquote, .sheet .body .math.display { break-inside: avoid; }
+    .sheet h1, .sheet .body h2 { break-after: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="bar" id="bar" hidden>
+  <a id="back" href="/life/">← 回到文章</a>
+  <button type="button" class="primary" id="pdf">导出 PDF</button>
+  <button type="button" id="png">导出长图</button>
+</div>
+<p class="note" id="note"></p>
+<p class="status" id="status" role="status">正在打开…</p>
+<article class="sheet" id="sheet" hidden>
+  <h1 id="title"></h1>
+  <p class="meta" id="meta"></p>
+  <div class="body" id="body"></div>
+  <p class="rights" id="rights" hidden></p>
+  <p class="source">原文：<a id="source"></a></p>
+</article>
+
+<script src="/life/life.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const id = new URLSearchParams(location.search).get('id');
+  const HTML2CANVAS = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+  const MAX_PIXELS = 15000000; // iPhone 上一张画布最多约 1670 万像素，超过就画不出来，留些余量
+  let post = null;
+
+  const RIGHTS = { credit: '原创，转载请注明作者和出处。', ask: '原创，未经作者同意，请勿转载。' };
+
+  function say(text) {
+    $('note').textContent = text;
+  }
+
+  // 本站上传的图片要带 crossorigin 去拿，截长图时画布才不会被「污染」；外站图片照原样
+  function withCors(html) {
+    return html.replace(/<img src="(https:\/\/api\.yuanens\.com\/img\/|http:\/\/127\.0\.0\.1:8787\/img\/)/g, '<img crossorigin="anonymous" src="$1');
+  }
+
+  function fileName(ext) {
+    return `${post.title.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 60) || '文章'}.${ext}`;
+  }
+
+  function show(data) {
+    post = data.post;
+    document.title = post.title; // 存成 PDF 时浏览器拿它当文件名
+    $('back').href = `/life/post/?id=${post.id}`;
+    $('title').textContent = post.title;
+    const parts = [post.author, cnDate(post.date), ...post.tags.split(/\s+/).filter(Boolean)];
+    $('meta').replaceChildren(...parts.map(text => {
+      const span = document.createElement('span');
+      span.textContent = text;
+      return span;
+    }));
+    $('body').innerHTML = withCors(renderBody(post.body));
+    $('rights').hidden = !RIGHTS[post.rights];
+    $('rights').textContent = RIGHTS[post.rights] ? `本文为${post.author}${RIGHTS[post.rights]}` : '';
+    $('source').href = data.url;
+    $('source').textContent = data.url.replace(/^https:\/\//, '');
+    $('status').hidden = true;
+    $('sheet').hidden = false;
+    $('bar').hidden = false;
+    if (post.draft || post.hidden) say('这篇是草稿或仅自己可见，别人打不开末尾的网址。');
+    return renderMath($('body'));
+  }
+
+  // 图片、公式的字体都好了再导出
+  async function ready() {
+    await Promise.all([...$('body').querySelectorAll('img')].map(img => (img.complete ? null
+      : new Promise(resolve => { img.onload = img.onerror = resolve; }))));
+    if (document.fonts) await document.fonts.ready;
+  }
+
+  let canvasLib = null;
+  function loadHtml2canvas() {
+    if (window.html2canvas) return Promise.resolve();
+    if (!canvasLib) {
+      canvasLib = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = HTML2CANVAS;
+        script.onload = resolve;
+        script.onerror = () => {
+          canvasLib = null;
+          reject(new Error('长图工具没加载出来，请稍后再试'));
+        };
+        document.head.append(script);
+      });
+    }
+    return canvasLib;
+  }
+
+  // 手机上用系统的分享面板（能直接存到相册），电脑上直接下载
+  async function deliver(blob, name) {
+    const file = new File([blob], name, { type: blob.type });
+    const phone = matchMedia('(pointer: coarse)').matches;
+    if (phone && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: post.title });
+        return '已导出。';
+      } catch (e) {
+        if (e.name === 'AbortError') return '';
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return '已导出，在浏览器的下载里可以找到。';
+  }
+
+  $('png').addEventListener('click', async e => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    button.textContent = '正在生成…';
+    say('');
+    const sheet = $('sheet');
+    try {
+      await loadHtml2canvas();
+      await ready();
+      sheet.classList.add('capturing');
+      const scale = Math.min(2, Math.sqrt(MAX_PIXELS / (sheet.offsetWidth * sheet.offsetHeight)));
+      const canvas = await window.html2canvas(sheet, {
+        scale, useCORS: true, backgroundColor: '#ffffff', logging: false, windowWidth: 900,
+      });
+      sheet.classList.remove('capturing');
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('文章太长，长图生成不了，可以导出 PDF');
+      const done = await deliver(blob, fileName('png'));
+      say(scale < 1 && done ? `${done}文章很长，长图里的字会小一些，想要清楚的可以导出 PDF。` : done);
+    } catch (err) {
+      say(err.message || '长图生成失败，可以试试导出 PDF');
+    }
+    sheet.classList.remove('capturing');
+    button.disabled = false;
+    button.textContent = '导出长图';
+  });
+
+  // PDF 用浏览器自带的「打印 → 存储为 PDF」：文字能选能搜，中文和公式都清楚，也不用另外下载工具
+  $('pdf').addEventListener('click', async () => {
+    say('在打印窗口里，打印机选「存储为 PDF」；手机上在打印预览里点分享按钮，就能存成 PDF。');
+    await ready();
+    window.print();
+  });
+
+  function blocked(text, link) {
+    $('status').textContent = text;
+    if (link) {
+      const a = document.createElement('a');
+      a.href = link.href;
+      a.textContent = link.text;
+      $('status').append(' ', a);
+    }
+  }
+
+  if (!id) blocked('没有指定文章。');
+  else if (!getToken()) blocked('导出文章要先登录。', { href: `/account/?back=/life/export/?id=${encodeURIComponent(id)}`, text: '去登录' });
+  else {
+    api(`/life/export?id=${encodeURIComponent(id)}`).then(show).catch(err => {
+      if (err.status === 403) blocked('导出文章是高级会员的功能。', { href: `/life/post/?id=${encodeURIComponent(id)}`, text: '回到文章' });
+      else blocked(errorText(err));
+    });
+  }
+</script>
+</body>
+</html>

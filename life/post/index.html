@@ -22,7 +22,7 @@
 </head>
 <body>
 <div class="page">
-<nav class="top"><a href="/life/world/">← 世界园</a><a id="edit" hidden>修改</a></nav>
+<nav class="top"><a href="/life/world/">← 世界园</a><span class="top-links"><a id="export" hidden>导出</a><a id="edit" hidden>修改</a></span></nav>
 <article id="article" hidden>
   <header class="head">
     <h1 id="title"></h1>
@@ -118,6 +118,8 @@
     $('pager').replaceChildren(...links);
     $('pager').hidden = !links.length;
     $('edit').hidden = !post.canEdit;
+    // 高级会员可以把自己的文章导出成 PDF 或长图
+    $('export').hidden = !post.canExport;
     $('article').hidden = false;
     $('status').hidden = true;
     // 草稿和仅自己可见的文章没有评论
@@ -130,6 +132,7 @@
   });
 
   $('edit').href = `/life/write/?id=${encodeURIComponent(id)}`;
+  $('export').href = `/life/export/?id=${encodeURIComponent(id)}`;
 </script>
 </body>
 </html>
