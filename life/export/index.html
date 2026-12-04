@@ -8,7 +8,8 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#FFFFFF">
-<!-- 导出的版式像 GitHub 的 README：白底、无衬线字、标题下一条细线。页面自带样式，不跟着 life.css 的主题和深色模式走 -->
+<link rel="stylesheet" href="/life/fonts/kai.css">
+<!-- 导出的版式像 GitHub 的 README：白底、标题下一条细线；正文用全站的楷体（LXGW WenKai）。页面自带样式，不跟着 life.css 的主题和深色模式走 -->
 <style>
   html { background: #f6f8fa; }
   body { margin: 0; color: #1f2328; background: #f6f8fa;
@@ -24,19 +25,20 @@
   .note:empty { display: none; }
 
   .sheet { box-sizing: border-box; max-width: 800px; margin: 16px auto 40px; padding: 40px 48px 32px;
-    border: 1px solid #d0d7de; border-radius: 6px; background: #fff; font-size: 16px; line-height: 1.75; overflow-wrap: anywhere; }
-  .sheet h1 { margin: 0 0 8px; padding-bottom: 0.3em; border-bottom: 1px solid #d1d9e0; font-size: 2em; font-weight: 600; line-height: 1.3; }
+    border: 1px solid #d0d7de; border-radius: 6px; background: #fff; font-size: 17px; line-height: 1.85; overflow-wrap: anywhere;
+    font-family: "LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", "楷体", "Songti SC", serif; }
+  .sheet h1 { margin: 0 0 8px; padding-bottom: 0.3em; border-bottom: 1px solid #d1d9e0; font-size: 2em; font-weight: 400; line-height: 1.3; }
   .sheet .meta { margin: 0 0 24px; color: #59636e; font-size: 14px; }
   .sheet .meta span + span::before { content: " · "; }
   .sheet .body p { margin: 0 0 16px; }
-  .sheet .body h2 { margin: 24px 0 16px; padding-bottom: 0.3em; border-bottom: 1px solid #d1d9e0; font-size: 1.5em; font-weight: 600; line-height: 1.3; }
+  .sheet .body h2 { margin: 24px 0 16px; padding-bottom: 0.3em; border-bottom: 1px solid #d1d9e0; font-size: 1.5em; font-weight: 400; line-height: 1.3; }
   .sheet .body blockquote { margin: 0 0 16px; padding: 0 1em; border-left: 0.25em solid #d1d9e0; color: #59636e; }
   .sheet .body blockquote p { margin: 0; }
   .sheet .body hr { height: 0.25em; margin: 24px 0; padding: 0; border: 0; background: #d1d9e0; }
   .sheet .body img { display: block; max-width: 100%; height: auto; margin: 8px auto; border-radius: 6px; }
   .sheet .body .caption { margin: 0 0 16px; color: #59636e; font-size: 14px; text-align: center; }
   .sheet .body a { color: #0969da; text-decoration: none; }
-  .sheet .body strong { font-weight: 600; }
+  .sheet .body strong { font-weight: 400; color: #b3261e; } /* 楷体只有一种粗细，和生活园一样用红字强调 */
   .sheet .body .math.display { display: block; margin: 0 0 16px; overflow-x: auto; text-align: center; }
   .sheet .rights { margin: 24px 0 0; padding: 8px 12px; border-left: 0.25em solid #d1d9e0; color: #59636e; font-size: 14px; }
   .sheet .source { margin: 32px 0 0; padding-top: 12px; border-top: 1px solid #d1d9e0; color: #59636e; font-size: 13px; }
