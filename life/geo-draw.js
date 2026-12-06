@@ -207,12 +207,13 @@ const Geo = (() => {
   }
 
   // ---------- 缩放和拖动 ----------
-  // zoomable(root, onChange)：滚轮（按住 Ctrl，或已经放大时直接滚）、触控板双指、手机双指捏合缩放，按住拖动，双击放大，
+  // zoomable(root, onChange, { maxZoom })：滚轮（按住 Ctrl，或已经放大时直接滚）、触控板双指、手机双指捏合缩放，按住拖动，双击放大，
   // 右上角有「+ − 复位」按钮。地图上的点用 view.place(node, fx, fy) 摆（fx、fy 是在整张地图上的比例）。
   // 画布每次按当前视野重画，放大了也清楚。没放大时单指上下滑照常滚页面。
-  const MAX_ZOOM = 12;
-  function zoomable(root, onChange) {
-    const view = { z: 1, ox: 0, oy: 0, dragged: false };
+  // 最多放大几倍：默认 12 倍（世界园看作者够了）；旅行地图照片多，可以放得更大
+  function zoomable(root, onChange, { maxZoom = 12 } = {}) {
+    const MAX_ZOOM = maxZoom;
+    const view = { z: 1, ox: 0, oy: 0, dragged: false, maxZoom };
     const size = () => ({ w: root.clientWidth, h: root.clientHeight });
     let frame = 0;
     const changed = () => {

@@ -1,6 +1,7 @@
 // 旅行地图：按国界和中国省界画。去过的国家涂上颜色，去过的地方越多颜色越深（热力图）；
 // 在中国境内按省份分别算（港澳台算省级行政区）。红点是去过的地方，那一条里有图片的就显示第一张图片的小图；
-// 可以点地图选一个地方。可以缩放、拖动。
+// 可以点地图选一个地方。可以缩放、拖动。屏幕上挤在一起的点合成一组，显示有几个；点一组就放大到能分开，
+// 放到最大还分不开（比如同一个地方）就列出这几条。
 // gardenMap(root, { onPin(item), onPick(lat, lon) }) 返回 { setPins(items), setPick(lat, lon), picking(on) }
 // setPins 返回 { countries, provinces, places }：去过多少个国家、中国的多少个省级行政区、多少个不同的地方
 function gardenMap(root, { onPin, onPick } = {}) {
@@ -21,10 +22,17 @@ function gardenMap(root, { onPin, onPick } = {}) {
   let pickAt = null;
   // 地区代码（国家，或中国的省份代码）→ 去过的不同地方（经纬度取到 0.1°，约十公里以内算同一个地方）
   let places = new Map();
+  // 照片多的时候挤在一起，允许放大到 64 倍（约一个城市的范围）
+  const GROUP_PX = 30; // 两个点在屏幕上的距离比这近就合成一组（小图 44 像素宽）
+  const list = document.createElement('div');
+  list.className = 'pin-list';
+  list.hidden = true;
+  root.append(list);
   const view = Geo.zoomable(root, () => {
+    list.hidden = true;
     draw();
     placeAll();
-  });
+  }, { maxZoom: 64 });
 
   const count = code => (places.get(code) || new Set()).size;
   // 对数刻度：去过一个地方也看得出来，十几个也分得出深浅
@@ -60,9 +68,113 @@ function gardenMap(root, { onPin, onPick } = {}) {
   }
 
   function placeAll() {
-    layer.querySelectorAll('.pin').forEach(pin => view.place(pin, Geo.toX(pin.lon), Geo.toY(pin.latClamped)));
+    layer.querySelectorAll('.pin').forEach(pin => {
+      const { x, y } = view.place(pin, Geo.toX(pin.lon), Geo.toY(pin.latClamped));
+      pin.x = x;
+      pin.y = y;
+    });
+    group();
     if (pickAt) view.place(mark, Geo.toX(pickAt.lon), Geo.toY(pickAt.lat));
   }
+
+  // 按屏幕上的位置合组：有照片的先当组长（组里显示它的照片），其余的藏起来，组长右上角写一共几个
+  function group() {
+    const pins = [...layer.querySelectorAll('.pin')];
+    for (const pin of pins) {
+      pin.hidden = false;
+      pin.members = null;
+      pin.classList.remove('group');
+      pin.querySelector('.pin-count')?.remove();
+      pin.setAttribute('aria-label', pin.item.title);
+      pin.title = pin.item.title;
+    }
+    const shown = pins.filter(pin => pin.style.visibility !== 'hidden')
+      .sort((a, b) => b.classList.contains('photo') - a.classList.contains('photo'));
+    const leaders = [];
+    for (const pin of shown) {
+      const near = leaders.find(l => Math.hypot(l.x - pin.x, l.y - pin.y) < GROUP_PX);
+      if (near) {
+        near.members.push(pin);
+        pin.hidden = true;
+      } else {
+        pin.members = [pin];
+        leaders.push(pin);
+      }
+    }
+    for (const pin of leaders) {
+      if (pin.members.length < 2) {
+        pin.members = null;
+        continue;
+      }
+      pin.classList.add('group');
+      const count = document.createElement('span');
+      count.className = 'pin-count';
+      count.textContent = pin.members.length;
+      pin.append(count);
+      const label = `${pin.members.length} 个地方：${pin.members.map(m => m.item.title).join('、')}`;
+      pin.setAttribute('aria-label', label);
+      pin.title = label;
+    }
+  }
+
+  // 点一组：放大到能分开；放到最大也分不开，就在旁边列出这几条
+  function openGroup(pin) {
+    const members = pin.members;
+    const cx = members.reduce((s, m) => s + m.x, 0) / members.length;
+    const cy = members.reduce((s, m) => s + m.y, 0) / members.length;
+    let spread = 0;
+    for (const a of members) for (const b of members) spread = Math.max(spread, Math.hypot(a.x - b.x, a.y - b.y));
+    const room = view.maxZoom / view.z;
+    if (spread * room >= GROUP_PX) {
+      view.zoomAt(cx, cy, Math.min(room, Math.max(2, (GROUP_PX * 1.6) / Math.max(spread, 1))));
+      return;
+    }
+    const head = document.createElement('p');
+    head.className = 'pin-list-title';
+    head.textContent = `这里有 ${members.length} 个地方`;
+    list.replaceChildren(head, ...members.map(m => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      const img = m.querySelector('img');
+      if (img) {
+        const thumb = document.createElement('img');
+        thumb.src = img.src;
+        thumb.alt = '';
+        thumb.referrerPolicy = 'no-referrer';
+        row.append(thumb);
+      }
+      const name = document.createElement('span');
+      name.textContent = m.item.title;
+      row.append(name);
+      row.addEventListener('click', e => {
+        e.stopPropagation();
+        list.hidden = true;
+        if (onPin) onPin(m.item);
+      });
+      return row;
+    }));
+    const w = root.clientWidth, h = root.clientHeight;
+    // 地图矮（手机上）就从屏幕底下弹出来；不然摆在这一组旁边，别跑出地图
+    const sheet = h < 260 || w < 420;
+    list.classList.toggle('sheet', sheet);
+    list.hidden = false;
+    if (sheet) {
+      list.style.left = list.style.top = '';
+    } else {
+      const lw = list.offsetWidth, lh = list.offsetHeight;
+      list.style.left = `${Math.max(4, Math.min(w - lw - 4, pin.x + 30))}px`;
+      list.style.top = `${Math.max(4, Math.min(h - lh - 4, pin.y - lh / 2))}px`;
+    }
+    list.querySelector('button').focus({ preventScroll: true });
+  }
+  list.addEventListener('pointerdown', e => e.stopPropagation());
+  list.addEventListener('click', e => e.stopPropagation());
+  document.addEventListener('pointerdown', e => {
+    if (!list.hidden && !list.contains(e.target)) list.hidden = true;
+  });
+  list.addEventListener('keydown', e => {
+    if (e.key === 'Escape') list.hidden = true;
+  });
 
   const clampLat = lat => Math.max(Geo.BOTTOM, Math.min(Geo.TOP, lat));
 
@@ -97,6 +209,7 @@ function gardenMap(root, { onPin, onPick } = {}) {
       pin.title = item.title;
       pin.setAttribute('aria-label', item.title);
       pin.lon = item.lon;
+      pin.item = item;
       pin.latClamped = clampLat(item.lat);
       const photo = firstPhoto(item.body);
       if (photo) {
@@ -116,7 +229,8 @@ function gardenMap(root, { onPin, onPick } = {}) {
       }
       pin.addEventListener('click', e => {
         e.stopPropagation();
-        if (onPin) onPin(item);
+        if (pin.members) openGroup(pin);
+        else if (onPin) onPin(item);
       });
       layer.insertBefore(pin, mark);
     }
