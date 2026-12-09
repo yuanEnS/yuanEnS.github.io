@@ -17,6 +17,10 @@ const el = (tag, props = {}, ...kids) => {
   return node;
 };
 const SEX = ['雄', '雌'];
+// 触屏：手机、平板（没有鼠标悬停）。?touch=1 在电脑上也按触屏的样子摆
+const TOUCH = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(hover: hover)').matches)
+  || new URLSearchParams(location.search).has('touch');
+document.documentElement.classList.toggle('touch', TOUCH);
 
 // ======================= 选地方 =======================
 
@@ -188,6 +192,7 @@ function setup3D() {
   addEventListener('resize', resize);
   resize();
   setupInput();
+  setupJoystick();
   requestAnimationFrame(frame);
 }
 
@@ -725,12 +730,14 @@ function updateHud() {
 function buildSignals() {
   const box = $('signals');
   box.textContent = '';
-  const run = el('button', { type: 'button', className: 'run', title: '奔跑：更快，但很耗体力，也饿得快' }, '跑', el('small', { textContent: 'Shift' }));
+  // 触屏上不写键盘提示（Shift、数字键）
+  const touch = TOUCH;
+  const run = el('button', { type: 'button', className: 'run', title: '奔跑：更快，但很耗体力，也饿得快' }, '跑', el('small', { textContent: touch ? '或推摇杆到边' : 'Shift' }));
   run.onclick = () => net.send({ t: 'run', on: !(game.me && game.me.run) });
   box.append(run);
   game.sp.signals.forEach((key, i) => {
     const sig = SIGNALS[key];
-    const b = el('button', { type: 'button', title: sig.desc, dataset: { key } }, sig.name, el('small', { textContent: `${MODS[sig.mod].name} ${i + 1}` }));
+    const b = el('button', { type: 'button', title: sig.desc, dataset: { key } }, sig.name, el('small', { textContent: touch ? MODS[sig.mod].name : `${MODS[sig.mod].name} ${i + 1}` }));
     b.onclick = () => sendSignal(key);
     // 长按看说明
     let hold = null;
@@ -805,7 +812,9 @@ function introCard() {
     <p class="muted">${esc(A.regionName(game.region))} · ${esc(speciesLine(sp))}${sp.nocturnal ? ' · 夜里看得清' : ''}</p>
     <p>${tipsFor(sp).map(esc).join('<br>')}</p>
     <p class="muted">你会发的信号（下面的按钮，数字键 1–9 也行）：</p><ul>${sigs}</ul>
-    <p class="muted">点地面走过去，按住拖动转视角；电脑上可以用 WASD 走、Shift 跑。</p>`,
+    <p class="muted">${TOUCH
+      ? '左下角的摇杆：按住往哪边推就往哪边走，推到边上就跑。也可以点地面走过去；单指拖动画面转视角，双指捏合拉远拉近。'
+      : '点地面走过去，按住拖动转视角，滚轮拉远拉近；也可以用 WASD 或方向键走、Shift 跑。'}</p>`,
   [['开始', () => { $('card').hidden = true; }, true]]);
 }
 
@@ -981,19 +990,26 @@ function tap(cx, cy) {
   }
 }
 
-// 键盘走：朝镜头的方向前进，每 0.3 秒更新一次目标点
+// 键盘（WASD、方向键）和手机摇杆走：朝镜头的方向前进，每 0.25 秒更新一次目标点
 let keyClock = 0;
 function keyWalk(dt) {
-  if (!game.keys.size || !game.me) return;
-  keyClock -= dt;
-  if (keyClock > 0) return;
-  keyClock = 0.3;
+  if (!game.me) return;
   let f = 0, r = 0;
   if (game.keys.has('w') || game.keys.has('arrowup')) f += 1;
   if (game.keys.has('s') || game.keys.has('arrowdown')) f -= 1;
   if (game.keys.has('a') || game.keys.has('arrowleft')) r -= 1;
   if (game.keys.has('d') || game.keys.has('arrowright')) r += 1;
+  let run = game.me.run;
+  if (game.joy) {
+    f = game.joy.f;
+    r = game.joy.r;
+    // 摇杆推到边上就跑（体力用完了服务器会让它停下来）
+    run = game.joy.push > 0.92 && game.me.energy > 5;
+  }
   if (!f && !r) return;
+  keyClock -= dt;
+  if (keyClock > 0) return;
+  keyClock = 0.25;
   const me = game.ents.get(game.myId);
   if (!me) return;
   // 镜头在动物后面（yaw 方向的反面），前方是 (sin yaw, cos yaw)
@@ -1001,7 +1017,52 @@ function keyWalk(dt) {
   const dx = fx * f - fz * r, dz = fz * f + fx * r;
   const len = Math.hypot(dx, dz) || 1;
   game.walking = true;
-  net.send({ t: 'move', x: Math.round((me.x + dx / len * 10) * 10) / 10, z: Math.round((me.z + dz / len * 10) * 10) / 10, run: game.me.run });
+  net.send({ t: 'move', x: Math.round((me.x + dx / len * 10) * 10) / 10, z: Math.round((me.z + dz / len * 10) * 10) / 10, run });
+}
+
+// 手机摇杆：左下角，按住拖动；松手就停
+function setupJoystick() {
+  const joy = $('joy'), knob = joy.querySelector('i');
+  let id = null, cx = 0, cy = 0;
+  const R = () => joy.clientWidth / 2;
+  const set = (x, y) => {
+    const r = R();
+    let dx = x - cx, dy = y - cy;
+    const d = Math.hypot(dx, dy);
+    if (d > r) { dx = dx / d * r; dy = dy / d * r; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    const push = Math.min(1, d / r);
+    if (!game) return;
+    // 中间一小圈不动，免得手指一抖就走
+    game.joy = push < 0.18 ? null : { f: -dy / r, r: dx / r, push };
+    if (!game.joy && game.walking) { game.walking = false; net && net.send({ t: 'stop' }); }
+  };
+  joy.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    id = e.pointerId;
+    try { joy.setPointerCapture(id); } catch (err) { /* 合成的事件 */ }
+    const box = joy.getBoundingClientRect();
+    cx = box.left + box.width / 2;
+    cy = box.top + box.height / 2;
+    keyClock = 0;
+    joy.classList.add('on');
+    set(e.clientX, e.clientY);
+  });
+  joy.addEventListener('pointermove', e => { if (e.pointerId === id) set(e.clientX, e.clientY); });
+  const end = e => {
+    if (e.pointerId !== id) return;
+    id = null;
+    joy.classList.remove('on');
+    knob.style.transform = '';
+    if (game) {
+      game.joy = null;
+      if (game.walking) { game.walking = false; net && net.send({ t: 'stop' }); }
+      if (game.me && game.me.run) net && net.send({ t: 'run', on: false });
+    }
+  };
+  joy.addEventListener('pointerup', end);
+  joy.addEventListener('pointercancel', end);
 }
 
 // ======================= 每一帧 =======================
