@@ -100,7 +100,8 @@
 </dialog>
 
 <script src="/games/rules/connect4.js"></script>
-<script src="/games/kit/kit.js?v=8"></script>
+<script src="/games/kit/sound.js?v=1"></script>
+<script src="/games/kit/kit.js?v=9"></script>
 <script>
   const { el } = Kit;
   const { ROWS, COLS, fourAt, dropRow, other } = Connect4;
@@ -236,6 +237,7 @@
   Kit.duel({
     kind: 'connect4',
     Game: Connect4.Game,
+    moveSound: () => 'drop',
     sides: ['r', 'y'],
     sideNames: NAMES,
     draw,

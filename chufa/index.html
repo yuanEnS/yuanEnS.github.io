@@ -96,7 +96,8 @@
   </div>
 </dialog>
 
-<script src="/games/kit/kit.js?v=8"></script>
+<script src="/games/kit/sound.js?v=1"></script>
+<script src="/games/kit/kit.js?v=9"></script>
 <script>
   const { el, store, toast, seeded, today } = Kit;
   const $ = id => document.getElementById(id);
@@ -239,6 +240,7 @@
   function play(order, done) {
     if (Kit.legacy && Kit.legacy.on) {
       order.forEach(i => nodes[i].classList.add('gone'));
+      Kit.sfx('pop');
       return done();
     }
     let k = 0;
@@ -249,6 +251,8 @@
       }
       if (k === order.length) return done();
       nodes[order[k]].classList.add('fire');
+      // 连锁里每一下音调升高一点
+      Kit.sfx('pop', { pitch: Math.pow(2, Math.min(k, 24) / 12) });
       k++;
       setTimeout(step, 120);
     };
@@ -271,9 +275,11 @@
           store.set('chufa:best', best);
         }
         if (mode === 'daily') store.set('chufa:daily', today());
+        Kit.sfx('win');
         toast(hinted ? '清空了！' : order.length >= 10 ? `一口气连了 ${order.length} 格，清空了！` : '清空了！');
       } else if (!tapsLeft) {
         toast(`还剩 ${alive.size} 格，点「重来」再试`);
+        Kit.sfx('lose');
       }
       draw();
     });

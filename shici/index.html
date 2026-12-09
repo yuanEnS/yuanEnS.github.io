@@ -98,7 +98,8 @@
 </dialog>
 
 <script src="/shici/poems.js"></script>
-<script src="/games/kit/kit.js?v=8"></script>
+<script src="/games/kit/sound.js?v=1"></script>
+<script src="/games/kit/kit.js?v=9"></script>
 <script>
   const { el, store, toast, seeded, shuffle, today } = Kit;
   const $ = id => document.getElementById(id);
@@ -213,11 +214,13 @@
     const slot = q.filled.findIndex(f => f === null);
     if (slot < 0) return;
     q.filled[slot] = i;
+    Kit.sfx('place');
     if (q.filled.every(f => f !== null)) {
       const [text] = POEMS[q.index];
       const right = q.blanks.every((pos, k) => q.tiles[q.filled[k]] === text[pos]);
       if (right) return finish(q.hinted ? 'skip' : 'done');
       toast('不对哦，点空格把字退回去再试试');
+      Kit.sfx('wrong', { delay: 0.1 });
     }
     draw();
   }
@@ -232,6 +235,7 @@
       store.set('shici:streak', streak);
     }
     toast(result === 'done' ? '答对了！' : '填好了');
+    Kit.sfx(result === 'done' ? 'win' : 'right', { delay: 0.1 });
     draw();
   }
 

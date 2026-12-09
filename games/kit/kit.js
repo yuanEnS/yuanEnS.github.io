@@ -202,7 +202,28 @@
       applyInk(on);
     });
     rules.before(button);
+    // 声音开关（/games/kit/sound.js 没加载的页面不显示）
+    if (window.Sound) {
+      const sound = el('button', { type: 'button', className: 'btn small sound-btn', title: '音效开关', 'aria-pressed': String(Sound.on) });
+      const show = () => {
+        sound.textContent = Sound.on ? '🔊' : '🔇';
+        sound.setAttribute('aria-pressed', String(Sound.on));
+        sound.setAttribute('aria-label', Sound.on ? '关掉音效' : '打开音效');
+      };
+      show();
+      sound.addEventListener('click', () => {
+        Sound.setOn(!Sound.on);
+        show();
+        if (Sound.on) Sound.play('tap');
+      });
+      button.before(sound);
+    }
   });
+
+  // 音效：sound.js 没加载（比如 Kindle 上）就什么都不做
+  function sfx(name, opts) {
+    if (window.Sound) window.Sound.play(name, opts);
+  }
 
   let toastTimer = null;
   function toast(text) {
@@ -361,6 +382,7 @@
   // o.online    false 表示没有联网对战
   // o.reasons   { four: '连成四子', ... } 对局结束的原因
   // o.note(game)        棋盘下面的小字（可不给），比如黑白棋的子数
+  // o.moveSound(game, move)  刚走完这一步放什么音效（可不给，默认 'place'），比如吃子返回 'capture'
   function duel(o) {
     const [FIRST, SECOND] = o.sides;
     const LEVELS = o.levels || ['入门', '业余', '大师'];
@@ -495,8 +517,25 @@
       return apply(move);
     }
 
+    // 每走一步一声；一局结束时按输赢放一段（每局只放一次）
+    const ended = new WeakSet();
+    function moved(move) {
+      const { game } = state;
+      if (game.winner && !ended.has(game)) {
+        ended.add(game);
+        sfx(o.moveSound ? o.moveSound(game, move) || 'place' : 'place');
+        endSound(game, 0.35);
+      } else sfx(o.moveSound ? o.moveSound(game, move) || 'place' : 'place');
+    }
+    function endSound(game, delay = 0) {
+      if (game.winner === 'draw') sfx('draw', { delay });
+      else if (state.mode === 'local' || game.winner === state.mySide) sfx('win', { delay });
+      else sfx('lose', { delay });
+    }
+
     function apply(move) {
       if (!state.game.move(move)) return false;
+      moved(move);
       render();
       maybeAi();
       return true;
@@ -516,6 +555,7 @@
           render();
           return;
         }
+        moved(move);
         render();
         maybeAi();
       };
@@ -628,13 +668,18 @@
           state.rematchAsked = false;
           state.rematchWanted = false;
           toast(`开始了，你执${o.sideNames[msg.color]}`);
+          sfx('start');
           break;
         case 'move':
           state.pending = false;
-          state.game.move(msg.move);
+          if (state.game.move(msg.move)) moved(msg.move);
           break;
         case 'over':
           if (!state.game.winner) state.game.end(msg.winner, msg.reason);
+          if (!ended.has(state.game)) {
+            ended.add(state.game);
+            endSound(state.game);
+          }
           state.phase = 'over';
           state.pending = false;
           break;
@@ -766,5 +811,5 @@
     return { state, render };
   }
 
-  window.Kit = { el, store, toast, setupRules, shuffle, duel, Online, today, seeded, timeText, cssCheck, legacy };
+  window.Kit = { el, store, toast, setupRules, shuffle, duel, Online, today, seeded, timeText, cssCheck, legacy, sfx };
 })();

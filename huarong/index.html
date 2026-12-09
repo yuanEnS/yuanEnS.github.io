@@ -110,7 +110,8 @@
 </dialog>
 
 <script src="/huarong/huarong.js"></script>
-<script src="/games/kit/kit.js?v=8"></script>
+<script src="/games/kit/sound.js?v=1"></script>
+<script src="/games/kit/kit.js?v=9"></script>
 <script>
   const { el, store, toast } = Kit;
   const { W, H, parse, kindOf, reach, moved, solve, solved } = Huarong;
@@ -246,6 +247,7 @@
     pieces = moved(pieces, i, r, c);
     selected = null;
     clearHint();
+    Kit.sfx('slide', { pitch: 0.9 + Math.random() * 0.2 });
     if (solved(pieces)) {
       won = true;
       boardEl.classList.add('won');
@@ -256,6 +258,7 @@
         $('level').value = String(level);
       }
       toast('曹操逃出去了！');
+      Kit.sfx('win', { delay: 0.2 });
     }
     draw();
   }
@@ -273,11 +276,13 @@
       moveTo(i, ...options[0]);
     } else if (options.length) {
       selected = selected === i ? null : i;
+      Kit.sfx('select');
       draw();
     } else {
       selected = null;
       draw();
       toast('这个棋子现在挪不动');
+      Kit.sfx('wrong');
     }
   }
 

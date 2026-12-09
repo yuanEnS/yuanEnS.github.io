@@ -103,7 +103,8 @@
 </dialog>
 
 <script src="/games/rules/othello.js"></script>
-<script src="/games/kit/kit.js?v=8"></script>
+<script src="/games/kit/sound.js?v=1"></script>
+<script src="/games/kit/kit.js?v=9"></script>
 <script>
   const { el } = Kit;
   const { SIZE, flips, movesFor, other } = Othello;
@@ -237,6 +238,11 @@
   Kit.duel({
     kind: 'othello',
     Game: Othello.Game,
+    // 落子一声，再一个个翻过来
+    moveSound(game) {
+      (game.lastFlips || []).slice(0, 10).forEach((_, i) => Kit.sfx('flip', { delay: 0.12 + i * 0.05, pitch: 1 + i * 0.03 }));
+      return 'stone';
+    },
     sides: ['b', 'w'],
     sideNames: NAMES,
     draw,

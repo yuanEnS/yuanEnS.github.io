@@ -100,7 +100,8 @@
   </div>
 </dialog>
 
-<script src="/games/kit/kit.js?v=8"></script>
+<script src="/games/kit/sound.js?v=1"></script>
+<script src="/games/kit/kit.js?v=9"></script>
 <script>
   const { el, store, toast, timeText } = Kit;
   const $ = id => document.getElementById(id);
@@ -167,12 +168,15 @@
     if (open.has(i)) return chord(i);
     if (mines.has(i)) return lose(i);
     const queue = [i];
+    const before = open.size;
     while (queue.length) {
       const j = queue.pop();
       if (open.has(j) || flags.has(j)) continue;
       open.add(j);
       if (count(j) === 0) for (const k of around(j)) if (!open.has(k)) queue.push(k);
     }
+    // 一下翻开一大片时声音更长
+    Kit.sfx(open.size - before > 8 ? 'slide' : 'reveal');
     if (open.size === L.rows * L.cols - L.mines) win();
     draw();
   }
@@ -197,6 +201,7 @@
     if (flags.has(i)) flags.delete(i);
     else flags.add(i);
     if (navigator.vibrate) navigator.vibrate(15);
+    Kit.sfx(flags.has(i) ? 'flag' : 'tap');
     draw();
   }
 
@@ -205,6 +210,7 @@
     endTime = Date.now();
     clearInterval(timer);
     cells[i].classList.add('boom');
+    Kit.sfx('boom');
     draw();
     toast('踩到雷了');
   }
@@ -220,6 +226,7 @@
       store.set('saolei:best', best);
     }
     toast('全部扫完了！');
+    Kit.sfx('win', { delay: 0.1 });
   }
 
   function bind(cell, i) {

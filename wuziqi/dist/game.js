@@ -49,6 +49,7 @@ else showHub();
 // 各个游戏共用的界面：画布、布局、设置、按钮和卡片、主题页、点击分发
 const { THEMES, GLYPHS, getTheme } = require('./themes.js');
 const { fontFamily, useFont, usePieceFont, roundRect } = require('./draw.js');
+const Sound = require('./sound.js');
 
 // 界面用霞鹜文楷，象棋棋子用寒蝉正楷体（都只保留用到的字）
 if (wx.loadFont) {
@@ -288,6 +289,20 @@ function levelCard(x, y, w, level, selected, onTap) {
   hit(x, y, w, 56, onTap);
 }
 
+// 难度多的时候用两列的小卡片：名字在上，说明在下
+function levelTile(x, y, w, h, level, selected, onTap) {
+  const ui = theme().ui;
+  roundRect(ctx, x, y, w, h, 10);
+  ctx.fillStyle = selected ? ui.primary : ui.card;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = ui.primary;
+  ctx.stroke();
+  text(level.name, x + 12, y + h / 2 - 10, 17, selected ? ui.onPrimary : ui.primary, { bold: true, align: 'left' });
+  text(level.desc, x + 12, y + h / 2 + 12, 12, selected ? ui.onPrimary : ui.muted, { align: 'left' });
+  hit(x, y, w, h, onTap);
+}
+
 // 首页的一列入口卡片：{ icon(x, y, r), title, sub, onTap }
 function entryCards(entries) {
   const ui = theme().ui;
@@ -451,6 +466,20 @@ function drawThemes() {
     y += 32;
   }
 
+  text('音效', 16, y + 10, 16, ui.text, { bold: true, align: 'left' });
+  y += 28;
+  {
+    const half = (W - 32 - 10) / 2;
+    const set = on => () => {
+      Sound.setOn(on);
+      if (on) Sound.play('place');
+      render();
+    };
+    button('开', 16, y, half, 40, set(true), !Sound.on);
+    button('关', 16 + half + 10, y, half, 40, set(false), Sound.on);
+    y += 72;
+  }
+
   text('选择主题', 16, y, 16, ui.text, { bold: true, align: 'left' });
   y += 22;
   const cols = 3, gap = 12;
@@ -479,7 +508,7 @@ module.exports = {
   W, H, ctx, titleY, contentTop, BAR_H, ACTION_H, playLayout,
   settings, saveSettings, theme, GLYPHS, THEMES,
   show, render, clearButtons, toast, confirmThen, actionSheet,
-  text, hit, button, buttonRow, pill, card, drawDecor, header, levelCard, entryCards, playerBar, resultBox, withRating, accountButton,
+  text, hit, button, buttonRow, pill, card, drawDecor, header, levelCard, levelTile, entryCards, playerBar, resultBox, withRating, accountButton,
   matchingScreen, connectingScreen, waitingScreen, askRoomCode,
   openThemes, closeThemes,
 };
@@ -897,17 +926,499 @@ module.exports = {
 };
 
 },
+"js/sound.js": function (require, module, exports) {
+// 游戏音效：全部用 Web Audio 现场合成，不用下载声音文件。
+// 小游戏（wx.createWebAudioContext）、网页版象棋五子棋（打包进 dist）、游戏园的网页游戏（/games/kit/sound.js）共用这一份；
+// 改了以后运行 node tools/copy-rules.js 复制到网站仓库。
+//
+// Sound.play(name, { vol, pan, pitch, delay })  放一个音效，名字见下面的 SFX
+// Sound.animal(signalKey, { size, vol, pan })   动物世界里的信号声（鸣唱、吼叫、嚎叫……），size 1–6 决定音高
+// Sound.ambient(kind)                           背景声：'wind' | 'sea' | 'night' | null 停止
+// Sound.on / Sound.setOn(bool)                  开关，记在本地
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Sound = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const KEY = 'sound:on';
+  const hasWx = typeof wx !== 'undefined' && wx && typeof wx.createWebAudioContext === 'function';
+
+  function load() {
+    try {
+      if (typeof localStorage !== 'undefined') return localStorage.getItem(KEY) !== '0';
+    } catch (e) { /* 隐私模式 */ }
+    try {
+      if (typeof wx !== 'undefined' && wx.getStorageSync) return wx.getStorageSync(KEY) !== '0';
+    } catch (e) { /* 没存过 */ }
+    return true;
+  }
+  function save(on) {
+    const v = on ? '1' : '0';
+    try {
+      if (typeof localStorage !== 'undefined') return localStorage.setItem(KEY, v);
+    } catch (e) { /* 存不了就算了 */ }
+    try {
+      if (typeof wx !== 'undefined' && wx.setStorageSync) wx.setStorageSync(KEY, v);
+    } catch (e) { /* 存不了就算了 */ }
+  }
+
+  let on = load();
+  let ctx = null;
+  let master = null;
+  let noiseBuf = null;
+
+  function audio() {
+    if (!on) return null;
+    if (!ctx) {
+      try {
+        if (hasWx) ctx = wx.createWebAudioContext();
+        else {
+          const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+          if (!AC) return null;
+          ctx = new AC();
+        }
+      } catch (e) {
+        return null;
+      }
+      master = ctx.createGain();
+      master.gain.value = 0.6;
+      master.connect(ctx.destination);
+      noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+    return ctx;
+  }
+
+  // 浏览器要用户点过一下才让出声：第一次点屏幕时就把声音准备好
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    const unlock = () => { if (on) audio(); };
+    document.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    document.addEventListener('keydown', unlock, { capture: true, passive: true });
+  }
+
+  // ---------- 积木：一个输出口（带音量、左右声道），音调、噪声 ----------
+
+  function out(vol = 1, pan = 0) {
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    if (pan && ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      g.connect(p);
+      p.connect(master);
+    } else g.connect(master);
+    return g;
+  }
+
+  // 音调：freq 可以是数字，也可以是 [[时间, 频率], ...] 的滑音；env 是 [起音秒, 持续秒, 衰减秒]
+  function tone(dest, t, { type = 'sine', freq = 440, vol = 0.5, attack = 0.005, hold = 0, decay = 0.2, vibrato = 0, vibRate = 6 }) {
+    const o = ctx.createOscillator();
+    o.type = type;
+    const g = ctx.createGain();
+    if (Array.isArray(freq)) {
+      o.frequency.setValueAtTime(freq[0][1], t + freq[0][0]);
+      for (const [dt, f] of freq.slice(1)) o.frequency.exponentialRampToValueAtTime(Math.max(20, f), t + dt);
+    } else o.frequency.setValueAtTime(freq, t);
+    if (vibrato) {
+      const lfo = ctx.createOscillator();
+      const lg = ctx.createGain();
+      lfo.frequency.value = vibRate;
+      lg.gain.value = vibrato;
+      lfo.connect(lg);
+      lg.connect(o.frequency);
+      lfo.start(t);
+      lfo.stop(t + attack + hold + decay + 0.05);
+    }
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    if (hold) g.gain.setValueAtTime(vol, t + attack + hold);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + hold + decay);
+    o.connect(g);
+    g.connect(dest);
+    o.start(t);
+    o.stop(t + attack + hold + decay + 0.05);
+  }
+
+  // 噪声：过一个滤波器，filter 'bandpass' | 'lowpass' | 'highpass'，freq 也可以是滑音
+  function noise(dest, t, { filter = 'bandpass', freq = 1000, q = 1, vol = 0.5, attack = 0.002, hold = 0, decay = 0.1, am = 0 }) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = filter;
+    f.Q.value = q;
+    if (Array.isArray(freq)) {
+      f.frequency.setValueAtTime(freq[0][1], t + freq[0][0]);
+      for (const [dt, v] of freq.slice(1)) f.frequency.exponentialRampToValueAtTime(v, t + dt);
+    } else f.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    if (hold) g.gain.setValueAtTime(vol, t + attack + hold);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + hold + decay);
+    src.connect(f);
+    // am：振幅颤动（响尾蛇摇尾、电鱼的嗡嗡声）
+    if (am) {
+      const trem = ctx.createGain();
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      lfo.type = 'square';
+      lfo.frequency.value = am;
+      depth.gain.value = 0.5;
+      trem.gain.value = 0.5;
+      lfo.connect(depth);
+      depth.connect(trem.gain);
+      f.connect(trem);
+      trem.connect(g);
+      lfo.start(t);
+      lfo.stop(t + attack + hold + decay + 0.05);
+    } else f.connect(g);
+    g.connect(dest);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + attack + hold + decay + 0.05);
+  }
+
+  const notes = (dest, t, list, opts = {}) => list.forEach(([dt, f, len = 0.18]) => tone(dest, t + dt, { type: 'triangle', freq: f, vol: 0.35, decay: len, ...opts }));
+
+  // ---------- 棋类和小游戏的音效 ----------
+
+  const SFX = {
+    // 木头棋子落在木棋盘上：一声短促的“嗒”加一点低沉的回响
+    place(d, t, p) {
+      noise(d, t, { freq: 1900 * p, q: 2.5, vol: 0.9, decay: 0.05 });
+      tone(d, t, { freq: 190 * p, vol: 0.5, decay: 0.09 });
+      tone(d, t, { type: 'triangle', freq: 720 * p, vol: 0.18, decay: 0.05 });
+    },
+    // 吃子：更重，两声
+    capture(d, t, p) {
+      noise(d, t, { freq: 1500 * p, q: 2, vol: 1, decay: 0.07 });
+      tone(d, t, { freq: 150 * p, vol: 0.6, decay: 0.14 });
+      noise(d, t + 0.07, { freq: 2400 * p, q: 3, vol: 0.5, decay: 0.05 });
+      tone(d, t + 0.07, { type: 'triangle', freq: 520 * p, vol: 0.2, decay: 0.07 });
+    },
+    // 将军：落子后一声清亮的提醒
+    check(d, t, p) {
+      SFX.place(d, t, p);
+      notes(d, t + 0.08, [[0, 880 * p, 0.12], [0.1, 1175 * p, 0.22]], { vol: 0.28 });
+    },
+    // 石头棋子（五子棋、黑白棋）：脆一点
+    stone(d, t, p) {
+      noise(d, t, { freq: 3200 * p, q: 3, vol: 0.8, decay: 0.035 });
+      tone(d, t, { freq: 620 * p, vol: 0.3, decay: 0.06 });
+      tone(d, t, { freq: 240 * p, vol: 0.25, decay: 0.07 });
+    },
+    flip(d, t, p) {
+      noise(d, t, { freq: 2600 * p, q: 4, vol: 0.35, decay: 0.03 });
+      tone(d, t, { type: 'triangle', freq: 1300 * p, vol: 0.12, decay: 0.04 });
+    },
+    // 四子连珠：棋子落下去
+    drop(d, t, p) {
+      tone(d, t, { freq: [[0, 900 * p], [0.12, 260 * p]], vol: 0.18, decay: 0.12 });
+      SFX.place(d, t + 0.12, p * 0.9);
+    },
+    select(d, t, p) {
+      tone(d, t, { type: 'triangle', freq: 1250 * p, vol: 0.14, decay: 0.04 });
+    },
+    tap(d, t, p) {
+      noise(d, t, { freq: 2200 * p, q: 3, vol: 0.4, decay: 0.03 });
+    },
+    slide(d, t, p) {
+      noise(d, t, { freq: [[0, 700 * p], [0.12, 1600 * p]], q: 1.5, vol: 0.35, attack: 0.02, decay: 0.1 });
+      tone(d, t + 0.12, { freq: 260 * p, vol: 0.25, decay: 0.06 });
+    },
+    right(d, t, p) {
+      notes(d, t, [[0, 660 * p, 0.12], [0.09, 990 * p, 0.25]]);
+    },
+    wrong(d, t, p) {
+      tone(d, t, { type: 'square', freq: 170 * p, vol: 0.12, hold: 0.08, decay: 0.12 });
+      tone(d, t, { type: 'square', freq: 160 * p, vol: 0.1, hold: 0.08, decay: 0.12 });
+    },
+    win(d, t, p) {
+      notes(d, t, [[0, 523 * p], [0.12, 659 * p], [0.24, 784 * p], [0.36, 1047 * p, 0.6]]);
+      notes(d, t + 0.36, [[0, 659 * p, 0.6], [0, 784 * p, 0.6]], { vol: 0.18 });
+    },
+    lose(d, t, p) {
+      notes(d, t, [[0, 523 * p, 0.25], [0.2, 466 * p, 0.25], [0.4, 392 * p, 0.7]], { type: 'sine' });
+    },
+    draw(d, t, p) {
+      notes(d, t, [[0, 587 * p, 0.25], [0.22, 587 * p, 0.45]], { type: 'sine' });
+    },
+    start(d, t, p) {
+      notes(d, t, [[0, 392 * p, 0.12], [0.1, 587 * p, 0.3]], { vol: 0.25 });
+    },
+    // 扫雷：翻开、插旗、爆炸
+    reveal(d, t, p) {
+      noise(d, t, { freq: 1400 * p, q: 1.5, vol: 0.3, decay: 0.04 });
+    },
+    flag(d, t, p) {
+      noise(d, t, { freq: [[0, 900 * p], [0.08, 2400 * p]], q: 2, vol: 0.4, attack: 0.01, decay: 0.07 });
+    },
+    boom(d, t, p) {
+      noise(d, t, { filter: 'lowpass', freq: [[0, 1800 * p], [0.8, 80]], q: 0.7, vol: 1, decay: 0.9 });
+      tone(d, t, { freq: [[0, 120 * p], [0.6, 40]], vol: 0.7, decay: 0.7 });
+    },
+    // 一触即发：连锁反应里每一下（pitch 一下比一下高）
+    pop(d, t, p) {
+      tone(d, t, { freq: [[0, 500 * p], [0.06, 900 * p]], vol: 0.25, decay: 0.07 });
+      noise(d, t, { freq: 2500 * p, q: 3, vol: 0.2, decay: 0.03 });
+    },
+    // 动物世界
+    bite(d, t, p) {
+      noise(d, t, { freq: 900 * p, q: 1.2, vol: 0.9, decay: 0.08 });
+      noise(d, t + 0.06, { freq: 600 * p, q: 1, vol: 0.6, decay: 0.12 });
+      tone(d, t, { type: 'sawtooth', freq: [[0, 180 * p], [0.15, 90 * p]], vol: 0.15, decay: 0.15 });
+    },
+    hurt(d, t, p) {
+      tone(d, t, { type: 'sawtooth', freq: [[0, 600 * p], [0.25, 300 * p]], vol: 0.18, decay: 0.25 });
+      tone(d, t, { freq: 70, vol: 0.5, decay: 0.15 });
+    },
+    eat(d, t, p) {
+      for (let i = 0; i < 3; i++) noise(d, t + i * 0.11, { freq: 1500 * p + Math.random() * 600, q: 1.5, vol: 0.25, decay: 0.05 });
+    },
+    drink(d, t, p) {
+      for (let i = 0; i < 3; i++) tone(d, t + i * 0.13, { freq: [[0, 380 * p], [0.07, 900 * p]], vol: 0.18, decay: 0.07 });
+    },
+    mate(d, t, p) {
+      notes(d, t, [[0, 784 * p, 0.3], [0.15, 988 * p, 0.3], [0.3, 1175 * p, 0.5]], { type: 'sine', vol: 0.22 });
+    },
+    birth(d, t, p) {
+      notes(d, t, [[0, 659 * p], [0.1, 784 * p], [0.2, 988 * p], [0.3, 1319 * p, 0.7]], { type: 'sine', vol: 0.25 });
+    },
+    death(d, t, p) {
+      tone(d, t, { freq: [[0, 330 * p], [1.6, 110 * p]], vol: 0.3, attack: 0.05, decay: 1.6, vibrato: 4 });
+      tone(d, t, { freq: [[0, 247 * p], [1.6, 82 * p]], vol: 0.2, attack: 0.05, decay: 1.6 });
+    },
+    step(d, t, p) {
+      noise(d, t, { filter: 'lowpass', freq: 500 * p, q: 0.8, vol: 0.18, decay: 0.05 });
+    },
+    splash(d, t, p) {
+      noise(d, t, { freq: [[0, 900 * p], [0.3, 2600 * p]], q: 0.8, vol: 0.35, attack: 0.01, decay: 0.3 });
+    },
+  };
+
+  // ---------- 动物的信号声：音高跟着体型走，大动物低沉，小动物尖细 ----------
+
+  const ANIMAL = {
+    // 鸣唱：一串颤音（鸟、蛙、蝉）
+    song(d, t, p) {
+      const n = 5 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < n; i++) {
+        const f = 2200 * p * (1 + Math.sin(i * 1.7) * 0.25);
+        tone(d, t + i * 0.09, { freq: [[0, f], [0.06, f * 1.3]], vol: 0.18, decay: 0.07 });
+      }
+    },
+    // 求偶叫声：大动物是吼，小动物是叫
+    call(d, t, p) {
+      if (p < 0.8) {
+        tone(d, t, { type: 'sawtooth', freq: [[0, 140 * p], [0.25, 190 * p], [1.0, 90 * p]], vol: 0.35, attack: 0.08, hold: 0.3, decay: 0.6 });
+        noise(d, t, { filter: 'lowpass', freq: 700 * p, q: 1, vol: 0.4, attack: 0.08, hold: 0.3, decay: 0.6 });
+      } else {
+        tone(d, t, { type: 'triangle', freq: [[0, 900 * p], [0.15, 1400 * p], [0.35, 1000 * p]], vol: 0.22, attack: 0.02, decay: 0.33 });
+        tone(d, t + 0.4, { type: 'triangle', freq: [[0, 900 * p], [0.15, 1400 * p], [0.35, 1000 * p]], vol: 0.18, attack: 0.02, decay: 0.33 });
+      }
+    },
+    howl(d, t, p) {
+      tone(d, t, { freq: [[0, 380 * p], [0.5, 640 * p], [1.6, 470 * p]], vol: 0.28, attack: 0.25, hold: 0.9, decay: 0.5, vibrato: 6, vibRate: 5 });
+    },
+    contact(d, t, p) {
+      tone(d, t, { type: 'triangle', freq: [[0, 600 * p], [0.12, 720 * p]], vol: 0.18, attack: 0.02, decay: 0.12 });
+      tone(d, t + 0.18, { type: 'triangle', freq: [[0, 650 * p], [0.12, 560 * p]], vol: 0.15, attack: 0.02, decay: 0.14 });
+    },
+    rumble(d, t) {
+      tone(d, t, { freq: 42, vol: 0.6, attack: 0.3, hold: 0.8, decay: 0.6 });
+      tone(d, t, { freq: 84, vol: 0.2, attack: 0.3, hold: 0.8, decay: 0.6, vibrato: 3, vibRate: 3 });
+    },
+    alarm(d, t, p) {
+      for (let i = 0; i < 3; i++) tone(d, t + i * 0.13, { type: 'square', freq: [[0, 2600 * Math.min(1.3, p)], [0.07, 1900 * Math.min(1.3, p)]], vol: 0.09, decay: 0.08 });
+    },
+    food(d, t, p) {
+      for (let i = 0; i < 4; i++) tone(d, t + i * 0.12, { type: 'triangle', freq: 520 * p, vol: 0.2, decay: 0.06 });
+    },
+    drum(d, t, p) {
+      for (let i = 0; i < 7; i++) {
+        const at = t + i * (0.16 - i * 0.015);
+        noise(d, at, { filter: 'lowpass', freq: 600 * p, vol: 0.5, decay: 0.07 });
+        tone(d, at, { freq: 110 * p, vol: 0.4, decay: 0.08 });
+      }
+    },
+    thump(d, t, p) {
+      for (let i = 0; i < 2; i++) {
+        tone(d, t + i * 0.22, { freq: [[0, 90], [0.1, 50]], vol: 0.6, decay: 0.12 });
+        noise(d, t + i * 0.22, { filter: 'lowpass', freq: 300, vol: 0.4, decay: 0.08 });
+      }
+    },
+    vib(d, t, p) {
+      tone(d, t, { type: 'sawtooth', freq: 70 * Math.max(1, p), vol: 0.12, attack: 0.02, hold: 0.25, decay: 0.1, vibrato: 10, vibRate: 25 });
+    },
+    threat(d, t, p) {
+      noise(d, t, { freq: 2500, q: 0.8, vol: 0.35, attack: 0.05, hold: 0.3, decay: 0.2 }); // 嘶
+      tone(d, t, { type: 'sawtooth', freq: 95 * p, vol: 0.2, attack: 0.05, hold: 0.3, decay: 0.2, vibrato: 8, vibRate: 30 }); // 低吼
+    },
+    warn(d, t) {
+      noise(d, t, { freq: 4500, q: 1.5, vol: 0.4, attack: 0.02, hold: 0.6, decay: 0.15, am: 45 });
+    },
+    display(d, t, p) {
+      // 抖羽毛、拍翅膀
+      for (let i = 0; i < 5; i++) noise(d, t + i * 0.07, { freq: 1800 * p, q: 0.7, vol: 0.2, decay: 0.05 });
+    },
+    color(d, t) {
+      tone(d, t, { freq: [[0, 700], [0.4, 1400]], vol: 0.06, attack: 0.1, decay: 0.3 });
+    },
+    flag(d, t, p) {
+      noise(d, t, { freq: [[0, 600 * p], [0.15, 1800 * p]], q: 1, vol: 0.2, attack: 0.02, decay: 0.12 });
+    },
+    groom(d, t, p) {
+      for (let i = 0; i < 4; i++) noise(d, t + i * 0.15, { freq: 3000, q: 0.6, vol: 0.06, attack: 0.04, decay: 0.08 });
+    },
+    dance(d, t) {
+      tone(d, t, { type: 'sawtooth', freq: 240, vol: 0.06, attack: 0.05, hold: 0.6, decay: 0.2, vibrato: 30, vibRate: 12 }); // 嗡嗡
+    },
+    light(d, t) {
+      notes(d, t, [[0, 1568, 0.4], [0.12, 2093, 0.5]], { type: 'sine', vol: 0.1 });
+    },
+    elec(d, t) {
+      tone(d, t, { type: 'square', freq: 60, vol: 0.08, attack: 0.02, hold: 0.35, decay: 0.1 });
+      noise(d, t, { freq: 5000, q: 1, vol: 0.12, attack: 0.01, hold: 0.35, decay: 0.1, am: 60 });
+    },
+    // 气味类信号：轻轻“噗”一下
+    phero(d, t) {
+      noise(d, t, { filter: 'highpass', freq: [[0, 2000], [0.4, 6000]], q: 0.5, vol: 0.12, attack: 0.08, decay: 0.35 });
+    },
+  };
+  ANIMAL.scent = ANIMAL.phero;
+  ANIMAL.trail = ANIMAL.phero;
+  ANIMAL.alarmS = ANIMAL.phero;
+
+  function at(delay) {
+    return ctx.currentTime + 0.01 + (delay || 0);
+  }
+
+  function play(name, { vol = 1, pan = 0, pitch = 1, delay = 0 } = {}) {
+    const fn = SFX[name];
+    if (!fn || !audio()) return;
+    try {
+      fn(out(vol, pan), at(delay), pitch);
+    } catch (e) { /* 老浏览器不支持某个节点 */ }
+  }
+
+  // 体型 1（小虫）到 6（大象、鲸）：大的低沉
+  function animal(key, { size = 3, vol = 1, pan = 0, delay = 0 } = {}) {
+    const fn = ANIMAL[key];
+    if (!fn || !audio()) return;
+    const pitch = Math.pow(2, (3.5 - size) * 0.45) * (0.94 + Math.random() * 0.12);
+    try {
+      fn(out(vol, pan), at(delay), pitch);
+    } catch (e) { /* 老浏览器不支持某个节点 */ }
+  }
+
+  // ---------- 背景声：风、海浪、夜里的虫鸣 ----------
+
+  let bed = null;
+  function ambient(kind) {
+    if (bed) {
+      const old = bed;
+      bed = null;
+      try {
+        old.gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.4);
+        setTimeout(() => old.stop(), 1500);
+      } catch (e) { /* 已经停了 */ }
+    }
+    if (!kind || !audio()) return;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0001;
+    gain.connect(master);
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = kind === 'sea' ? 500 : 350;
+    // 风声、浪声起伏：一个很慢的低频振荡器推着音量
+    const lfo = ctx.createOscillator();
+    const depth = ctx.createGain();
+    lfo.frequency.value = kind === 'sea' ? 0.12 : 0.07;
+    depth.gain.value = kind === 'sea' ? 0.05 : 0.025;
+    const level = ctx.createGain();
+    level.gain.value = kind === 'sea' ? 0.07 : 0.04;
+    lfo.connect(depth);
+    depth.connect(level.gain);
+    src.connect(f);
+    f.connect(level);
+    level.connect(gain);
+    src.start();
+    lfo.start();
+    gain.gain.setTargetAtTime(1, ctx.currentTime, 1);
+    let cricket = null;
+    if (kind === 'night') {
+      // 夜里：时不时几声蟋蟀
+      cricket = setInterval(() => {
+        if (!on || !ctx) return;
+        const d = out(0.25, Math.random() * 1.4 - 0.7);
+        const t = at(0);
+        for (let i = 0; i < 3; i++) tone(d, t + i * 0.06, { freq: 4300, vol: 0.05, decay: 0.035 });
+      }, 900);
+    }
+    bed = {
+      gain,
+      kind,
+      stop() {
+        clearInterval(cricket);
+        try { src.stop(); lfo.stop(); } catch (e) { /* 已经停了 */ }
+        gain.disconnect();
+      },
+    };
+  }
+
+  function setOn(value) {
+    on = !!value;
+    save(on);
+    if (ctx) {
+      if (on && ctx.resume) ctx.resume();
+      else if (!on && ctx.suspend) ctx.suspend();
+    }
+  }
+
+  return {
+    play, animal, ambient, setOn,
+    get on() { return on; },
+    get ambientKind() { return bed ? bed.kind : null; },
+    names: Object.keys(SFX), animals: Object.keys(ANIMAL),
+  };
+});
+
+},
 "js/config.js": function (require, module, exports) {
-module.exports = {"SERVER_URL":"wss://api.yuanens.com","GAMES":["gomoku"]};
+module.exports = {"SERVER_URL":"wss://api.yuanens.com","GAMES":["gomoku"],"ENGINE_URL":""};
 },
 "js/xiangqi-app.js": function (require, module, exports) {
 // 中国象棋：首页、人机设置、联网流程、对局画面
 const { Game, sideOf, legalMoves } = require('./xiangqi.js');
 const { drawBoard, drawPiece, drawThemePreview } = require('./draw.js');
-const { LEVELS, findBestMove } = require('./ai.js');
+const { LEVELS: BASE_LEVELS, PRO_LEVELS, findBestMove } = require('./ai.js');
 const Net = require('./net.js');
-const { SERVER_URL } = require('./config.js');
+const { SERVER_URL, ENGINE_URL } = require('./config.js');
 const ui = require('./ui.js');
+const Sound = require('./sound.js');
+
+// 走完一步的声音：将军、吃子、普通落子；一局结束接着放输赢
+function afterMove(game, captured) {
+  if (game.winner) {
+    Sound.play(captured ? 'capture' : 'place');
+    endSound(game, 0.35);
+  } else Sound.play(game.inCheck() ? 'check' : captured ? 'capture' : 'place');
+}
+function endSound(game, delay = 0) {
+  if (game.winner === 'draw') Sound.play('draw', { delay });
+  else if (state.mode === 'local' || game.winner === state.myColor) Sound.play('win', { delay });
+  else Sound.play('lose', { delay });
+}
+function moveWithSound(game, from, to) {
+  const captured = !!game.board[to[0]][to[1]];
+  if (!game.move(from, to)) return false;
+  afterMove(game, captured);
+  return true;
+}
 
 const { W, ctx, contentTop, ACTION_H, settings, saveSettings, theme, text, button, buttonRow, header } = ui;
 const render = ui.render;
@@ -918,6 +1429,8 @@ const cell = L.cell;
 const boardX = W / 2 - 4 * cell; // 左上角交叉点
 const boardY = L.boardTop + cell / 2;
 
+// 网页版有高级引擎（Web Worker），多出棋王、棋圣、棋神、棋仙四档；小游戏只有三档
+const LEVELS = ENGINE_URL && typeof Worker !== 'undefined' ? Object.assign({}, BASE_LEVELS, PRO_LEVELS) : BASE_LEVELS;
 if (!LEVELS[settings.aiLevel]) settings.aiLevel = 'medium';
 if (!['r', 'b', 'random'].includes(settings.aiSide)) settings.aiSide = 'r';
 
@@ -963,6 +1476,58 @@ function clearSelection() {
 function cancelAi() {
   state.aiToken++;
   state.aiThinking = false;
+  if (workerBusy) stopWorker(); // 正在算的那步不要了，不然下一步要排在它后面
+}
+
+// ---------- 高级电脑（网页版）：在 Web Worker 里按时间搜索，页面不卡 ----------
+let worker = null;
+let workerBusy = false;
+
+function stopWorker() {
+  if (worker) worker.terminate();
+  worker = null;
+  workerBusy = false;
+}
+
+// 到时间一定出棋：Worker 自己按时限停下；万一它没按时回来（手机切后台、出错），
+// 超过时限 1.5 秒就停掉它，用它已经算完的最好一步
+function thinkInWorker(game, level, token, done) {
+  const board = game.board, side = game.turn;
+  let last = null, finished = false, timer = null;
+  const finish = m => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    workerBusy = false;
+    if (token !== state.aiToken) return;
+    if (!m || !m.from) m = findBestMove(board, side, 'hard'); // 保底：Worker 用不了时在页面里算
+    done(m);
+  };
+  try {
+    if (!worker) worker = new Worker(ENGINE_URL);
+  } catch (e) {
+    worker = null;
+  }
+  if (!worker) {
+    setTimeout(() => finish(null), 60);
+    return;
+  }
+  worker.onmessage = e => {
+    const d = e.data;
+    if (d.id !== token) return;
+    if (d.type === 'info') last = d;
+    else finish(d.from ? d : last);
+  };
+  worker.onerror = () => {
+    stopWorker();
+    finish(last);
+  };
+  timer = setTimeout(() => {
+    stopWorker();
+    finish(last);
+  }, level.timeMs + 1500);
+  workerBusy = true;
+  worker.postMessage({ id: token, board, side, timeMs: level.timeMs, history: game.history.slice(-100).map(h => h.board) });
 }
 
 function goMenu() {
@@ -1003,12 +1568,15 @@ net.onMessage = msg => {
       ui.toast(`${msg.matched ? '匹配成功' : '开局'}！你执${colorName(msg.color)}`);
       break;
     case 'move':
-      state.game.move(msg.from, msg.to);
+      moveWithSound(state.game, msg.from, msg.to);
       state.awaitingServer = false;
       clearSelection();
       break;
     case 'over':
-      if (!state.game.winner) state.game.end(msg.winner, msg.reason);
+      if (!state.game.winner) {
+        state.game.end(msg.winner, msg.reason);
+        endSound(state.game);
+      }
       clearSelection();
       break;
     case 'rating':
@@ -1102,13 +1670,20 @@ function maybeAiMove() {
   state.aiThinking = true;
   const token = ++state.aiToken;
   render();
-  setTimeout(() => {
-    if (token !== state.aiToken) return;
-    const m = findBestMove(game.board, game.turn, settings.aiLevel);
-    if (m) game.move(m.from, m.to);
+  const play = m => {
+    if (m) moveWithSound(game, m.from, m.to);
     state.aiThinking = false;
     clearSelection();
     render();
+  };
+  const level = LEVELS[settings.aiLevel];
+  if (level.pro) {
+    thinkInWorker(game, level, token, play);
+    return;
+  }
+  setTimeout(() => {
+    if (token !== state.aiToken) return;
+    play(findBestMove(game.board, game.turn, settings.aiLevel));
   }, 60);
 }
 
@@ -1184,13 +1759,14 @@ function onBoardTap(r, c) {
   if (sideOf(piece) === game.turn) {
     state.selected = [r, c];
     state.hints = legalMoves(game.board, r, c);
+    Sound.play('select');
   } else if (state.selected && state.hints.some(([hr, hc]) => hr === r && hc === c)) {
     const from = state.selected;
     if (state.mode === 'online') {
       state.awaitingServer = true;
       net.send({ t: 'move', from, to: [r, c] });
     } else {
-      game.move(from, [r, c]);
+      moveWithSound(game, from, [r, c]);
       clearSelection();
       maybeAiMove();
     }
@@ -1215,7 +1791,7 @@ function drawHome() {
     { piece: 'P', title: '快速匹配', sub: '自动匹配正在找棋友的人', onTap: startMatch, online: true },
     { piece: 'K', title: '创建房间', sub: '生成房间号，邀请好友联网对战', onTap: createRoom, online: true },
     { piece: 'n', title: '加入房间', sub: '输入好友发来的房间号', onTap: joinRoom, online: true },
-    { piece: 'R', title: '人机对战', sub: '和电脑下棋 · 入门 / 业余 / 大师', onTap: openAiSetup },
+    { piece: 'R', title: '人机对战', sub: LEVELS.immortal ? '和电脑下棋 · 从入门到棋仙，七档难度' : '和电脑下棋 · 入门 / 业余 / 大师', onTap: openAiSetup },
     { piece: 'C', title: '本地双人', sub: '同一台设备，轮流走棋', onTap: startLocal },
     { piece: 'b', title: '棋盘主题', sub: ui.THEMES.map(t => t.name).join(' · '), onTap: ui.openThemes },
   ].filter(entry => SERVER_URL || !entry.online); // 没配服务器（比如小游戏版）就不显示联网入口
@@ -1231,15 +1807,24 @@ function drawAiSetup() {
 
   text('难度', x, y + 10, 16, colors.text, { bold: true, align: 'left' });
   y += 28;
-  for (const id of Object.keys(LEVELS)) {
-    const level = LEVELS[id];
-    const selected = settings.aiLevel === id;
-    ui.levelCard(x, y, w, level, selected, () => {
-      settings.aiLevel = id;
-      saveSettings();
-      render();
+  const ids = Object.keys(LEVELS);
+  const pick = id => () => {
+    settings.aiLevel = id;
+    saveSettings();
+    render();
+  };
+  if (ids.length <= 3) {
+    for (const id of ids) {
+      ui.levelCard(x, y, w, LEVELS[id], settings.aiLevel === id, pick(id));
+      y += 66;
+    }
+  } else {
+    // 七档放不下一列，排成两列小卡片
+    const tw = (w - 10) / 2, th = 54;
+    ids.forEach((id, i) => {
+      ui.levelTile(x + (i % 2) * (tw + 10), y + Math.floor(i / 2) * (th + 10), tw, th, LEVELS[id], settings.aiLevel === id, pick(id));
     });
-    y += 66;
+    y += Math.ceil(ids.length / 2) * (th + 10);
   }
 
   y += 8;
@@ -1740,6 +2325,15 @@ const LEVELS = {
   hard: { name: '大师', desc: '全力计算，限时 2.5 秒', maxDepth: 20, timeMs: 2500, noise: 0 },
 };
 
+// 网页版另有四档更强的电脑（web/xq-engine.js，在 Web Worker 里按时间搜索）。
+// 小游戏没有这个引擎，不显示这几档（见 xiangqi-app.js 里的 ENGINE_URL）。
+const PRO_LEVELS = {
+  king: { name: '棋王', desc: '每步最多 5 秒', timeMs: 5000, pro: true },
+  sage: { name: '棋圣', desc: '每步最多 10 秒', timeMs: 10000, pro: true },
+  god: { name: '棋神', desc: '每步最多 20 秒', timeMs: 20000, pro: true },
+  immortal: { name: '棋仙', desc: '每步最多 40 秒', timeMs: 40000, pro: true },
+};
+
 const VALUE = { K: 10000, R: 600, C: 300, N: 280, B: 120, A: 120, P: 40 };
 const MATE = 100000;
 
@@ -2004,7 +2598,7 @@ function findBestMove(board, side, levelId) {
   return { from: [best.fr, best.fc], to: [best.tr, best.tc], score: best.score, depth: depthDone, nodes: search.nodes };
 }
 
-module.exports = { LEVELS, findBestMove };
+module.exports = { LEVELS, PRO_LEVELS, findBestMove };
 
 },
 "js/net.js": function (require, module, exports) {
@@ -2098,6 +2692,20 @@ const { LEVELS, findBestMove } = require('./gomoku-ai.js');
 const Net = require('./net.js');
 const { SERVER_URL } = require('./config.js');
 const ui = require('./ui.js');
+const Sound = require('./sound.js');
+
+// 落子一声；连成五子（或下满）接着放输赢
+function moveWithSound(game, at) {
+  if (!game.move(at)) return false;
+  Sound.play('stone');
+  if (game.winner) endSound(game, 0.3);
+  return true;
+}
+function endSound(game, delay = 0) {
+  if (game.winner === 'draw') Sound.play('draw', { delay });
+  else if (state.mode === 'local' || game.winner === state.myColor) Sound.play('win', { delay });
+  else Sound.play('lose', { delay });
+}
 
 const { W, ctx, contentTop, ACTION_H, settings, saveSettings, theme, text, button, buttonRow, header } = ui;
 const render = ui.render;
@@ -2184,12 +2792,15 @@ net.onMessage = msg => {
       ui.toast(`${msg.matched ? '匹配成功' : '开局'}！你执${colorName(msg.color)}`);
       break;
     case 'move':
-      state.game.move(msg.at);
+      moveWithSound(state.game, msg.at);
       state.awaitingServer = false;
       state.pending = null;
       break;
     case 'over':
-      if (!state.game.winner) state.game.end(msg.winner, msg.reason);
+      if (!state.game.winner) {
+        state.game.end(msg.winner, msg.reason);
+        endSound(state.game);
+      }
       state.pending = null;
       break;
     case 'rating':
@@ -2279,7 +2890,7 @@ function maybeAiMove() {
   setTimeout(() => {
     if (token !== state.aiToken) return;
     const m = findBestMove(game.board, game.turn, settings.gomokuLevel);
-    game.move(m.at);
+    moveWithSound(game, m.at);
     state.aiThinking = false;
     state.pending = null;
     render();
@@ -2343,11 +2954,12 @@ function onBoardTap(r, c) {
   const p = state.pending;
   if (!p || p[0] !== r || p[1] !== c) {
     state.pending = [r, c];
+    Sound.play('select');
   } else if (state.mode === 'online') {
     state.awaitingServer = true;
     net.send({ t: 'move', at: [r, c] });
   } else {
-    game.move([r, c]);
+    moveWithSound(game, [r, c]);
     state.pending = null;
     maybeAiMove();
   }

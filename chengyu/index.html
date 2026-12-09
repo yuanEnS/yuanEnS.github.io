@@ -118,7 +118,8 @@
 
 <script src="/games/rules/chengyu-words.js"></script>
 <script src="/games/rules/chengyu.js"></script>
-<script src="/games/kit/kit.js?v=8"></script>
+<script src="/games/kit/sound.js?v=1"></script>
+<script src="/games/kit/kit.js?v=9"></script>
 <script>
   const { el, store, toast } = Kit;
   const $ = id => document.getElementById(id);
@@ -177,6 +178,7 @@
     if (!list.length) {
       over = 'win';
       toast('电脑接不上了，你赢了！');
+      Kit.sfx('win');
       return draw();
     }
     let word;
@@ -194,16 +196,22 @@
     }
     chain.push({ word, who: 'cpu' });
     used.add(word);
+    Kit.sfx('place');
     draw();
+  }
+
+  function fail(text) {
+    Kit.sfx('wrong');
+    toast(text);
   }
 
   function submit(word) {
     word = word.replace(/\s/g, '');
     if (mode === 'online') return submitOnline(word);
     if (over) return;
-    if ([...word].length !== 4) return toast('要四个字的成语');
-    if (!Chengyu.linked(last(), word, rule)) return toast(need().text);
-    if (used.has(word)) return toast('这个成语这一局用过了');
+    if ([...word].length !== 4) return fail('要四个字的成语');
+    if (!Chengyu.linked(last(), word, rule)) return fail(need().text);
+    if (used.has(word)) return fail('这个成语这一局用过了');
     let unlisted = false;
     if (!SET.has(word)) {
       if (!confirm(`「${word}」不在词库里。你确定这是一个成语吗？`)) return;
@@ -211,6 +219,7 @@
     }
     chain.push({ word, who: 'me', unlisted });
     used.add(word);
+    Kit.sfx('right');
     $('input').value = '';
     const mine = chain.filter(c => c.who === 'me').length;
     if (mode === 'solo' && mine > bestNow) {
@@ -224,10 +233,10 @@
   function submitOnline(word) {
     const { game } = online;
     if (online.phase !== 'playing' || !game || game.winner) return;
-    if (game.turn !== online.side) return toast('还没轮到你');
+    if (game.turn !== online.side) return fail('还没轮到你');
     if (online.pending) return;
     const problem = game.problem(word);
-    if (problem) return toast(problem.endsWith('不在词库里') ? `${problem}，联网时只认词库里的成语` : problem);
+    if (problem) return fail(problem.endsWith('不在词库里') ? `${problem}，联网时只认词库里的成语` : problem);
     online.pending = true;
     net.send({ t: 'move', move: word });
     draw();
@@ -256,6 +265,7 @@
       case 'move': {
         const mine = online.game.turn === online.side;
         online.game.move(msg.move);
+        Kit.sfx(mine ? 'right' : 'place');
         online.pending = false;
         if (mine) $('input').value = '';
         resetClock();
@@ -263,6 +273,7 @@
       }
       case 'over':
         if (!online.game.winner) online.game.end(msg.winner, msg.reason);
+        Kit.sfx(online.game.winner === 'draw' ? 'draw' : online.game.winner === online.side ? 'win' : 'lose');
         online.phase = 'over';
         online.pending = false;
         break;
@@ -482,6 +493,7 @@
     }
     const list = options();
     over = mode === 'cpu' ? 'lose' : 'end';
+    Kit.sfx(mode === 'cpu' ? 'lose' : 'draw');
     if (list.length) toast(`可以接：${list.slice(0, 3).join('、')}`);
     draw();
   });

@@ -571,9 +571,13 @@ function onMessage(msg) {
     return;
   }
   if (msg.t !== 's') return;
-  if (msg.ev) for (const ev of msg.ev) log(ev);
-  if (msg.died) return deathCard(msg.died);
+  if (msg.ev) for (const ev of msg.ev) { log(ev); eventSound(ev); }
+  if (msg.died) {
+    sfx('death');
+    return deathCard(msg.died);
+  }
   if (!msg.me) return;
+  bodySound(game.me, msg.me);
   game.snap = msg;
   game.me = msg.me;
   game.night = msg.night;
@@ -625,8 +629,64 @@ function onMessage(msg) {
     if (sig) ripple(x, z, range, sig.mod, from === game.myId);
     const e = game.ents.get(from);
     if (e) e.signalAt = now;
+    if (sig) signalSound(from, key, x, z, range, e);
   }
+  updateAmbient();
   updateHud();
+}
+
+// ======================= 声音（/games/kit/sound.js，现场合成） =======================
+
+const S = window.Sound;
+function sfx(name, opts) {
+  if (S) S.play(name, opts);
+}
+// 声音从哪边来：按镜头的左右算声道，越远越小
+function placeSound(x, z, hearing) {
+  const me = game.ents.get(game.myId);
+  if (!me) return null;
+  const dx = x - me.obj.position.x, dz = z - me.obj.position.z;
+  const d = Math.hypot(dx, dz);
+  if (d > hearing) return null;
+  const right = -dx * Math.cos(game.yaw) + dz * Math.sin(game.yaw);
+  return { vol: Math.pow(1 - d / hearing, 1.6), pan: d > 1 ? right / d * 0.8 : 0 };
+}
+let othersAt = 0;
+function signalSound(from, key, x, z, range, e) {
+  if (!S) return;
+  const sig = SIGNALS[key];
+  if (from === game.myId) return S.animal(key, { size: game.sp.size, vol: 0.9 });
+  // 别的动物：只听得见声音、振动和响尾、抖羽毛这类；气味、光、颜色听不见
+  const audible = sig.mod === 'sound' || sig.mod === 'vib' || key === 'warn' || key === 'display' || key === 'threat';
+  if (!audible || performance.now() - othersAt < 350) return;
+  const where = placeSound(x, z, Math.min(90, range));
+  if (!where || where.vol < 0.05) return;
+  othersAt = performance.now();
+  S.animal(key, { size: e ? e.sp.size : 3, vol: where.vol * 0.75, pan: where.pan });
+}
+// 消息里的大事：被咬、抓到猎物、交配、生产
+function eventSound(ev) {
+  const t = ev.text || '';
+  if (/在咬你/.test(t)) sfx('hurt');
+  else if (/你抓到了/.test(t)) sfx('bite');
+  else if (/有毒|受伤了/.test(t)) sfx('hurt', { pitch: 1.2 });
+  else if (/交配成功/.test(t)) sfx('mate');
+  else if (ev.kind === 'birth') sfx('birth');
+}
+// 自己在吃、在喝、受伤：看状态值的变化
+let bodyClock = 0;
+function bodySound(before, now) {
+  if (!before || !S) return;
+  const t = performance.now();
+  if (t - bodyClock < 1100) return;
+  if (now.food > before.food + 0.5) { bodyClock = t; sfx('eat', { pitch: game.sp.size >= 4 ? 0.7 : 1.2 }); }
+  else if (now.water > before.water + 0.5) { bodyClock = t; sfx('drink'); }
+}
+// 背景：海里是浪声，夜里有虫鸣，平时是风
+function updateAmbient() {
+  if (!S) return;
+  const kind = BIOMES[A.parseRegion(game.region).biome].water ? 'sea' : game.night ? 'night' : 'wind';
+  if (S.ambientKind !== kind && S.on) S.ambient(kind);
 }
 
 // ---------- HUD ----------
@@ -764,6 +824,7 @@ function deathCard(d) {
 }
 
 function quit() {
+  if (S) S.ambient(null);
   if (net) net.close();
   net = null;
   game = null;
@@ -777,6 +838,16 @@ $('btn-quit').onclick = () => {
       [['离开', quit, true], ['留下', () => { $('card').hidden = true; }]]);
   } else quit();
 };
+if (S) {
+  const b = $('btn-sound');
+  const show = () => { b.textContent = S.on ? '🔊' : '🔇'; b.setAttribute('aria-label', S.on ? '关掉声音' : '打开声音'); };
+  show();
+  b.onclick = () => {
+    S.setOn(!S.on);
+    if (!S.on) S.ambient(null);
+    show();
+  };
+} else $('btn-sound').hidden = true;
 $('btn-help').onclick = () => {
   if (!game || !game.sp) return;
   introCard();

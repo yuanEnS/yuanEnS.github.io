@@ -113,7 +113,8 @@
   </div>
 </dialog>
 
-<script src="/games/kit/kit.js?v=8"></script>
+<script src="/games/kit/sound.js?v=1"></script>
+<script src="/games/kit/kit.js?v=9"></script>
 <script>
   const { el, store, toast, seeded, shuffle, today, timeText } = Kit;
   const $ = id => document.getElementById(id);
@@ -312,6 +313,7 @@
       // 同一行列宫里的笔记顺手去掉这个数
       if (game.values[i]) for (const j of peers[i]) game.notes[j] = game.notes[j].filter(x => x !== n);
     }
+    Kit.sfx(notesOn ? 'tap' : 'place');
     finishIfDone();
     save();
     draw();
@@ -324,8 +326,10 @@
       const key = `shudu:done:${game.id}`;
       if (mode === 'daily') store.set(key, game.elapsed);
       toast('全部填对了！');
+      Kit.sfx('win', { delay: 0.1 });
     } else if (game.values.every(v => v)) {
       toast('填满了，但有地方不对，点「检查」看看');
+      Kit.sfx('wrong', { delay: 0.1 });
     }
   }
 
@@ -345,6 +349,7 @@
   $('check').addEventListener('click', () => {
     game.wrong = game.values.map((v, i) => (v && v !== game.solution[i] ? i : -1)).filter(i => i >= 0);
     toast(game.wrong.length ? `有 ${game.wrong.length} 个格子填错了，下面画了线` : '目前填的都对');
+    Kit.sfx(game.wrong.length ? 'wrong' : 'right');
     draw();
   });
   $('hint').addEventListener('click', () => {

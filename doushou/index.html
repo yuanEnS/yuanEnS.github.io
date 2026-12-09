@@ -118,7 +118,8 @@
 </dialog>
 
 <script src="/games/rules/jungle.js"></script>
-<script src="/games/kit/kit.js?v=8"></script>
+<script src="/games/kit/sound.js?v=1"></script>
+<script src="/games/kit/kit.js?v=9"></script>
 <script>
   const { el } = Kit;
   const { ROWS, COLS, NAMES, DEN, movesFor, targets, isWater, isDen, trapOwner, other } = Jungle;
@@ -268,6 +269,10 @@
   Kit.duel({
     kind: 'jungle',
     Game: Jungle.Game,
+    moveSound(game) {
+      const last = game.history[game.history.length - 1];
+      return last && last.captured ? 'capture' : 'place';
+    },
     sides: ['r', 'b'],
     sideNames: SIDE_NAMES,
     draw,

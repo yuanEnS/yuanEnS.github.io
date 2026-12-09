@@ -437,7 +437,8 @@
       if (e.stats) e.stats.signals++;
       const range = sig.range * (sig.mod === 'light' && this.night ? 1.6 : 1) * (sig.mod === 'light' && !this.night ? 0.5 : 1);
       const event = { from: e.id, key, x: e.x, z: e.z, range, sp: e.sp.index };
-      this.signals.push(event);
+      if (this.stepping) this.signals.push(event);
+      else (this.carry || (this.carry = [])).push(event);
       // 报警、报食物时带上看到的天敌和食物
       if (sig.kind === 'alarm') event.threat = this.nearestThreat(e, this.sense(e) * 1.3);
       if (sig.kind === 'food') event.food = this.nearestFood(e, 60);
@@ -565,7 +566,10 @@
 
     step(dt = TICK) {
       this.time += dt;
-      this.signals = [];
+      // 两步之间玩家发的信号也要发出去（emit 在 step 外面时先放在 carry 里）
+      this.signals = this.carry || [];
+      this.carry = [];
+      this.stepping = true;
       for (const n of this.nodes) n.amt = Math.min(n.max, n.amt + n.regrow * dt);
       this.carrion = this.carrion.filter(c => (c.ttl -= dt) > 0 && c.amt > 1);
       this.marks = this.marks.filter(m => m.until > this.time);
@@ -585,6 +589,7 @@
         const want = Math.max(20, BOTS - this.players.size * 3);
         if (bots < want && this.ents.size < CAP) this.spawnBot(true);
       }
+      this.stepping = false;
     }
 
     live(e, dt) {

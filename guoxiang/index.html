@@ -186,7 +186,8 @@
 </dialog>
 
 <script src="/games/rules/chess.js?v=2"></script>
-<script src="/games/kit/kit.js?v=8"></script>
+<script src="/games/kit/sound.js?v=1"></script>
+<script src="/games/kit/kit.js?v=9"></script>
 <script>
   const { el } = Kit;
   const { kindOf, sideOf, uci, NAMES, FILES } = Chess;
@@ -463,6 +464,12 @@
   Kit.duel({
     kind: 'chess',
     Game: Chess.Game,
+    moveSound(game) {
+      const last = game.history[game.history.length - 1];
+      if (!last) return 'place';
+      if (!game.winner && game.inCheck()) return 'check';
+      return last.undo.captured || last.undo.epSquare ? 'capture' : 'place';
+    },
     sides: ['w', 'b'],
     sideNames: SIDE_NAMES,
     levels: LEVELS,
