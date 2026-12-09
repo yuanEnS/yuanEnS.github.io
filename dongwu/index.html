@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Enjoy &amp; Share">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="/pwa.js" defer></script>
+<meta name="theme-color" content="#FBF6EE">
+<meta property="og:site_name" content="游戏园">
+<meta property="og:image" content="https://yuanens.com/og.png">
+<link rel="stylesheet" href="/life/fonts/kai.css">
+<link rel="stylesheet" href="/games/kit/kit.css?v=7">
+<title>动物世界 · 投胎成一只动物，活下去、找到伴侣 | 游戏园</title>
+<meta name="description" content="3D 联网生存游戏：在世界地图上选一个地方，随机投胎成那里的一种动物（近两百种，从蓝鲸到蚂蚁）。找吃找喝、躲开天敌，用鸣唱、气味、警报、求偶炫耀等真实的动物信号和同类交流，繁衍后代。">
+<link rel="canonical" href="https://yuanens.com/dongwu/">
+<meta property="og:title" content="动物世界 · 游戏园">
+<meta property="og:description" content="随机投胎成一只动物，活下去、找到伴侣、留下后代。">
+<meta property="og:url" content="https://yuanens.com/dongwu/">
+<style>
+  /* ---------- 选地方 ---------- */
+  .intro { margin: 4px 0 12px; color: var(--muted); font-size: 15px; }
+  .world-map { position: relative; width: 100%; aspect-ratio: 360 / 142.5; border-radius: 12px; overflow: hidden; background: #A9CDE0; cursor: crosshair; border: 1px solid var(--rule); }
+  .world-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .world-map .mark { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #C62828; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); pointer-events: none; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .presets button { min-height: 32px; padding: 2px 12px; border-radius: 999px; border: 1.5px solid var(--rule); background: var(--card); cursor: pointer; font-size: 14px; }
+  .presets button:hover { border-color: var(--primary); color: var(--primary); }
+  .choice { margin: 10px 0; }
+  .choice h2 { margin: 0 0 2px; font: 22px/1.4 var(--kai); color: var(--primary); }
+  .choice .who { color: var(--muted); font-size: 14px; }
+  .choice .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .facts { margin: 18px 0 0; padding-left: 1.2em; color: var(--muted); font-size: 14px; }
+
+  /* ---------- 游戏 ---------- */
+  body.playing { overflow: hidden; }
+  body.playing .wrap { display: none; }
+  #stage { position: fixed; inset: 0; background: #cfe2ee; touch-action: none; user-select: none; -webkit-user-select: none; font-family: var(--sans); color: #fff; }
+  #stage > canvas { display: block; width: 100%; height: 100%; }
+  .hud { position: absolute; pointer-events: none; text-shadow: 0 1px 2px rgba(0,0,0,.55); }
+  .hud > * { pointer-events: auto; }
+  .glass { background: rgba(25, 30, 28, .55); border-radius: 12px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .top-left { left: max(10px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); width: min(250px, 52vw); padding: 8px 10px; }
+  .top-left .name { font: 18px/1.3 var(--kai); }
+  .top-left .sub { font-size: 12px; opacity: .85; }
+  .bars { display: grid; gap: 4px; margin-top: 6px; }
+  .bar2 { display: grid; grid-template-columns: 2.2em 1fr; align-items: center; gap: 6px; font-size: 12px; }
+  .bar2 i { display: block; height: 7px; border-radius: 4px; background: rgba(255,255,255,.2); overflow: hidden; }
+  .bar2 i b { display: block; height: 100%; width: 50%; border-radius: 4px; transition: width .3s; }
+  .bar2.low span { color: #ffb4a8; font-weight: 600; }
+  .top-right { right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .top-right .row { display: flex; gap: 6px; }
+  .hbtn { min-height: 34px; padding: 4px 12px; border: 0; border-radius: 10px; background: rgba(25,30,28,.55); color: #fff; font-size: 14px; cursor: pointer; }
+  .hbtn.on { background: #C62828; }
+  .minimap { width: 120px; height: 120px; border-radius: 50%; }
+  .clock { font-size: 12px; padding: 2px 8px; }
+  .log { left: max(10px, env(safe-area-inset-left)); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 62px); width: min(420px, 70vw); display: flex; flex-direction: column; gap: 3px; pointer-events: none; }
+  .log div { padding: 3px 9px; border-radius: 8px; background: rgba(25,30,28,.5); font-size: 13px; line-height: 1.45; animation: fade 14s forwards; }
+  .log .alarm { background: rgba(170, 30, 30, .75); }
+  .log .mate { background: rgba(190, 60, 120, .7); }
+  .log .birth { background: rgba(40, 130, 60, .8); }
+  .log .food { background: rgba(150, 110, 20, .7); }
+  .log .prey { background: rgba(120, 60, 20, .7); }
+  .log .contact { background: rgba(30, 90, 150, .65); }
+  @keyframes fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+  .signals { left: 0; right: 0; bottom: max(8px, env(safe-area-inset-bottom)); display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 0 8px; }
+  .signals button { min-height: 44px; padding: 4px 12px; border: 0; border-radius: 12px; background: rgba(25,30,28,.6); color: #fff; font-size: 14px; cursor: pointer; display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+  .signals button small { font-size: 10px; opacity: .75; }
+  .signals button:disabled { opacity: .45; }
+  .signals button.run { background: rgba(40, 90, 160, .7); }
+  .signals button.run.on { background: #1E63C6; }
+  .card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(380px, 92vw); max-height: 86vh; overflow: auto; padding: 14px 16px; color: #fff; font-size: 14px; line-height: 1.6; text-shadow: none; }
+  .card h3 { margin: 0 0 4px; font: 22px/1.3 var(--kai); }
+  .card p { margin: 6px 0; }
+  .card .muted, .top-left .sub { color: #e4e0d4; opacity: .85; font-size: 13px; }
+  .card .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .card .cbtn { min-height: 38px; padding: 4px 14px; border: 0; border-radius: 10px; background: rgba(255,255,255,.16); color: #fff; cursor: pointer; font-size: 14px; }
+  .card .cbtn.primary { background: #C62828; }
+  .card ul { margin: 4px 0; padding-left: 1.2em; }
+  .pop { position: absolute; padding: 8px 10px; min-width: 150px; max-width: 240px; transform: translate(-50%, calc(-100% - 14px)); font-size: 13px; line-height: 1.5; }
+  .pop b { font: 16px/1.3 var(--kai); }
+  .pop .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .pop button { min-height: 32px; padding: 2px 10px; border: 0; border-radius: 8px; background: rgba(255,255,255,.18); color: #fff; cursor: pointer; font-size: 13px; }
+  .pop button.primary { background: #C62828; }
+  .tip { position: absolute; left: 50%; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 58px); transform: translateX(-50%); width: min(420px, 92vw); padding: 8px 12px; font-size: 13px; line-height: 1.5; }
+  .status { position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 3px 12px; font-size: 12px; white-space: nowrap; }
+  @media (max-width: 560px) {
+    .minimap { width: 92px; height: 92px; }
+    .log { width: 94vw; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 104px); }
+    .signals button { min-height: 40px; padding: 3px 9px; font-size: 13px; }
+    .status { top: auto; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 100px); display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="bar">
+    <a class="back" href="/games/">← 游戏园</a>
+    <h1>动物世界</h1>
+    <a class="btn small rules-btn" href="/dongwu/rules.html">玩法</a>
+  </header>
+  <p class="intro">在地图上点一个地方。你会随机投胎成那里的一种动物——可能是狮子，也可能是一只蚂蚁。活下去，找到同类、打动异性，留下尽可能多的后代。一生大约 20 到 60 分钟，死了就投胎下一世。</p>
+  <div class="world-map" id="map" role="application" aria-label="世界地图，点一个地方">
+    <canvas></canvas>
+  </div>
+  <div class="presets" id="presets"></div>
+  <div class="choice" id="choice" hidden>
+    <h2 id="choice-name"></h2>
+    <div class="who" id="choice-who"></div>
+    <div class="row" id="choice-row"></div>
+  </div>
+  <noscript><p>这个游戏要用 JavaScript 和 WebGL，请换一个新一点的浏览器。</p></noscript>
+  <ul class="facts">
+    <li>同一个地方的玩家在同一个世界里，人少的时候周围大多是电脑控制的动物；连不上服务器时自动进入单机。</li>
+    <li>不能选物种，但能选地方：海里、河湖边、沙漠、雪原……住着不同的动物。</li>
+    <li>动物之间没有文字聊天，只能像真的动物一样发信号：鸣唱、吼叫、气味、警报、求偶炫耀、跺脚、发光……</li>
+  </ul>
+</div>
+
+<div id="stage" hidden>
+  <div class="hud glass top-left" id="me-box">
+    <div class="name" id="me-name"></div>
+    <div class="sub" id="me-sub"></div>
+    <div class="bars" id="bars"></div>
+  </div>
+  <div class="hud top-right">
+    <canvas class="minimap glass" id="minimap" width="240" height="240" title="附近：红点是会吃你的，粉点是发情的异性同类，黄点是同类"></canvas>
+    <div class="glass clock" id="clock"></div>
+    <div class="row">
+      <button type="button" class="hbtn" id="btn-help">说明</button>
+      <button type="button" class="hbtn" id="btn-quit">离开</button>
+    </div>
+  </div>
+  <div class="hud glass status" id="status"></div>
+  <div class="hud log" id="log" aria-live="polite"></div>
+  <div class="hud signals" id="signals"></div>
+  <div class="hud glass pop" id="pop" hidden></div>
+  <div class="hud glass card" id="card" hidden></div>
+</div>
+
+<script src="/life/geo.js"></script>
+<script src="/life/geo-draw.js?v=3"></script>
+<script src="/games/rules/animals-data.js?v=1"></script>
+<script src="/games/rules/animals.js?v=1"></script>
+<script type="module" src="/dongwu/game.js?v=1"></script>
+</body>
+</html>
