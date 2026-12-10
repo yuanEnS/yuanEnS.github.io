@@ -506,7 +506,8 @@ function animalMesh(sp, young) {
       g.add(wl, wr); parts.wings.push(wl, wr);
     }
   }
-  const scale = BODY[sp.size] * (young ? 0.6 : 1) / 1.5;
+  // young：1 幼年，2 刚出生
+  const scale = BODY[sp.size] * [1, 0.6, 0.38][young || 0] / 1.5;
   const outer = new THREE.Group();
   outer.add(g);
   g.scale.setScalar(scale);
@@ -528,7 +529,15 @@ function ripple(x, z, range, mod, mine) {
 
 // ======================= 一局 =======================
 
+// 玩的时候禁止网页缩放：手机上双击、双指一不小心就把整个画面放大，按钮和摇杆跑到屏幕外面
+const viewportMeta = document.querySelector('meta[name=viewport]');
+const VIEWPORT = viewportMeta.content;
+function lockZoom(on) {
+  viewportMeta.content = on ? `${VIEWPORT}, maximum-scale=1, user-scalable=no` : VIEWPORT;
+}
+
 function start(region, lifeKey) {
+  lockZoom(true);
   document.body.classList.add('playing');
   stage.hidden = false;
   setup3D();
@@ -592,7 +601,7 @@ function onMessage(msg) {
   for (const [id, spIndex, x, z, h, flags, sex] of msg.ents) {
     seen.add(id);
     let e = game.ents.get(id);
-    const young = !!(flags & 1);
+    const young = flags & 1024 ? 2 : flags & 1 ? 1 : 0;
     if (!e || e.young !== young) {
       if (e) scene.remove(e.obj);
       const sp = SPECIES[spIndex];
@@ -700,13 +709,23 @@ function speciesLine(sp) {
   return `${CLASSES[sp.cls]} · ${DIETS[sp.diet].name} · ${SOCIAL[sp.social]} · ${MOVES[sp.move]}`;
 }
 
+// 自己在天敌眼里小几级：0 成年，1 幼年，2 刚出生
+function myYouth() {
+  const me = game.me;
+  if (!me) return 0;
+  return me.stage === 'newborn' ? 2 : me.adult ? 0 : 1;
+}
+
 function updateHud() {
   const me = game.me, sp = game.sp;
   if (!me || !sp) return;
-  const stage2 = me.old ? '老年' : me.adult ? '成年' : '幼年';
+  const stage2 = { newborn: '刚出生', young: '幼年', adult: '成年', old: '老年' }[me.stage] || (me.old ? '老年' : me.adult ? '成年' : '幼年');
   $('me-name').textContent = `${SEX[game.sex]}${sp.name}`;
   const lifeLeft = Math.max(0, me.life - me.age);
-  $('me-sub').textContent = `${stage2} · 还能活约 ${Math.ceil(lifeLeft / 60)} 分钟 · 后代 ${me.offspring}${me.pregnant !== null ? ` · 怀孕，${me.pregnant} 秒后生` : ''}${me.ready ? ' · 发情期' : ''}`;
+  const left = lifeLeft >= 5400 ? `${Math.round(lifeLeft / 360) / 10} 小时` : `${Math.ceil(lifeLeft / 60)} 分钟`;
+  // 成年前显示还要多久长大
+  const grow = !me.adult ? ` · 约 ${Math.ceil((me.life * 0.15 - me.age) / 60)} 分钟后成年` : '';
+  $('me-sub').textContent = `${stage2}${me.mother ? '，跟着妈妈' : ''}${grow} · 还能活约 ${left} · 后代 ${me.offspring}${me.pregnant !== null ? ` · 怀孕，${me.pregnant} 秒后生` : ''}${me.ready ? ' · 发情期' : ''}`;
   const bars = $('bars');
   if (!bars.children.length) {
     for (const [key, label, color] of [['food', '饱', '#f0b040'], ['water', '水', '#50b0f0'], ['hp', '血', '#e05050'], ['energy', '力', '#70d070']]) {
@@ -833,6 +852,7 @@ function deathCard(d) {
 }
 
 function quit() {
+  lockZoom(false);
   if (S) S.ambient(null);
   if (net) net.close();
   net = null;
@@ -877,14 +897,16 @@ function openPop(e) {
   const flags = e.flags || 0;
   const bits = [];
   if (flags & 64) bits.push('玩家');
-  if (flags & 1) bits.push('幼崽');
+  if (flags & 2048) bits.push('你的妈妈');
+  if (flags & 1024) bits.push('刚出生');
+  else if (flags & 1) bits.push('幼崽');
   if (flags & 2) bits.push('怀孕了');
   if (flags & 32) bits.push('发情期');
   if (flags & 128) bits.push('你的孩子');
   if (flags & 256) bits.push('正在追你！');
   if (flags & 512) bits.push('受了伤');
-  const canEat = A.canHunt(sp, e.sp, !!(flags & 1), 0);
-  const eatsMe = A.canHunt(e.sp, sp, !(me && me.adult), 0);
+  const canEat = A.canHunt(sp, e.sp, flags & 1024 ? 2 : flags & 1 ? 1 : 0, 0);
+  const eatsMe = A.canHunt(e.sp, sp, myYouth(), 0);
   pop.innerHTML = `<b>${same ? SEX[e.sex] : ''}${esc(e.sp.name)}</b><div>${esc(speciesLine(e.sp))}</div><div>${esc(bits.join(' · '))}${eatsMe ? '<br><span style="color:#ff9a8a">它会吃你，小心</span>' : ''}</div>`;
   const row = el('div', { className: 'row' });
   const act = (label, a, primary) => {
@@ -1194,14 +1216,15 @@ function drawMinimap() {
   ctx.beginPath();
   [[0, 0], [SIZE, 0], [SIZE, SIZE], [0, SIZE]].forEach(([x, z], i) => { const [px, py] = place(x, z); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
   ctx.closePath(); ctx.stroke();
-  const adult = game.me && game.me.adult;
+  const youth = myYouth();
   for (const e of game.ents.values()) {
     if (e.id === game.myId) continue;
     const [x, y] = place(e.obj.position.x, e.obj.position.z);
     let color = 'rgba(255,255,255,.55)', r = 3;
-    if (A.canHunt(e.sp, game.sp, !adult, 0)) { color = '#ff4040'; r = 4.5; }
+    if (e.flags & 2048) { color = '#6fd8ff'; r = 5.5; }
+    else if (A.canHunt(e.sp, game.sp, youth, 0)) { color = '#ff4040'; r = 4.5; }
     else if (e.sp === game.sp) { color = (e.flags & 32) && e.sex !== game.sex ? '#ff70c0' : '#ffd84a'; r = 4; }
-    else if (A.canHunt(game.sp, e.sp, !!(e.flags & 1), 0)) color = '#a0e070';
+    else if (A.canHunt(game.sp, e.sp, e.flags & 1024 ? 2 : e.flags & 1 ? 1 : 0, 0)) color = '#a0e070';
     ctx.fillStyle = color;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }

@@ -15,7 +15,7 @@
 <meta property="og:image" content="https://yuanens.com/og.png">
 <link rel="stylesheet" href="/life/fonts/kai.css">
 <link rel="stylesheet" href="/games/kit/kit.css?v=7">
-<title>动物世界 · 投胎成一只动物，活下去、找到伴侣 | 游戏园</title>
+<title>动物世界（开发中）· 投胎成一只动物，活下去、找到伴侣 | 游戏园</title>
 <meta name="description" content="3D 联网生存游戏：在世界地图上选一个地方，随机投胎成那里的一种动物（近两百种，从蓝鲸到蚂蚁）。找吃找喝、躲开天敌，用鸣唱、气味、警报、求偶炫耀等真实的动物信号和同类交流，繁衍后代。">
 <link rel="canonical" href="https://yuanens.com/dongwu/">
 <meta property="og:title" content="动物世界 · 游戏园">
@@ -89,14 +89,15 @@
   .tip { position: absolute; left: 50%; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 58px); transform: translateX(-50%); width: min(420px, 92vw); padding: 8px 12px; font-size: 13px; line-height: 1.5; }
   .status { position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 3px 12px; font-size: 12px; white-space: nowrap; }
   /* 摇杆：只在触屏上出现 */
-  .joy { display: none; left: max(18px, env(safe-area-inset-left)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 4px); width: 124px; height: 124px; border-radius: 50%; background: rgba(25,30,28,.35); border: 2px solid rgba(255,255,255,.35); touch-action: none; }
+  #stage button { touch-action: manipulation; }
+  .joy { display: none; left: max(22px, env(safe-area-inset-left)); bottom: max(34px, calc(env(safe-area-inset-bottom) + 18px)); width: 124px; height: 124px; border-radius: 50%; background: rgba(25,30,28,.35); border: 2px solid rgba(255,255,255,.35); touch-action: none; }
   .joy i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(255,255,255,.75); box-shadow: 0 2px 6px rgba(0,0,0,.35); }
   .joy.on { background: rgba(25,30,28,.5); }
   /* 触屏（html.touch，game.js 判断）：左下角摇杆，信号按钮挪到右下角排两列 */
   .touch .joy { display: block; }
-  .touch .signals { left: auto; right: max(8px, env(safe-area-inset-right)); width: min(214px, 54vw); justify-content: flex-end; }
+  .touch .signals { left: auto; right: max(10px, env(safe-area-inset-right)); bottom: max(30px, calc(env(safe-area-inset-bottom) + 14px)); width: min(214px, 54vw); justify-content: flex-end; }
   .touch .signals button { flex: 1 1 calc(50% - 6px); min-height: 44px; }
-  .touch .log { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); width: min(380px, 60vw); }
+  .touch .log { bottom: calc(max(34px, env(safe-area-inset-bottom) + 18px) + 136px); width: min(380px, 60vw); }
   @media (max-width: 560px) {
     .minimap { width: 92px; height: 92px; }
     .top-left { width: min(220px, 56vw); padding: 6px 8px; }
@@ -109,7 +110,7 @@
     .card { max-height: 78vh; font-size: 13px; }
   }
   @media (max-width: 560px) {
-    .touch .log { width: calc(100vw - 20px); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 150px); }
+    .touch .log { width: calc(100vw - 20px); bottom: calc(max(34px, env(safe-area-inset-bottom) + 18px) + 140px); }
   }
   /* 横着拿手机：高度很矮，状态框、小地图都缩小 */
   @media (max-height: 500px) {
@@ -121,7 +122,7 @@
     .clock { display: none; }
     .log { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 52px); }
     .touch .log { width: min(340px, 40vw); bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
-    .touch .joy { width: 110px; height: 110px; bottom: max(12px, env(safe-area-inset-bottom)); }
+    .touch .joy { width: 110px; height: 110px; bottom: max(16px, calc(env(safe-area-inset-bottom) + 8px)); }
     .touch .signals { width: min(230px, 30vw); bottom: max(8px, env(safe-area-inset-bottom)); }
     .signals button { min-height: 38px; }
     .card { max-height: 90vh; }
@@ -132,10 +133,10 @@
 <div class="wrap">
   <header class="bar">
     <a class="back" href="/games/">← 游戏园</a>
-    <h1>动物世界</h1>
+    <h1>动物世界<small style="font-size:.55em">（开发中）</small></h1>
     <a class="btn small rules-btn" href="/dongwu/rules.html">玩法</a>
   </header>
-  <p class="intro">在地图上点一个地方。你会随机投胎成那里的一种动物——可能是狮子，也可能是一只蚂蚁。活下去，找到同类、打动异性，留下尽可能多的后代。一生大约 20 到 60 分钟，死了就投胎下一世。</p>
+  <p class="intro">在地图上点一个地方。你会随机投胎成那里的一种动物——可能是狮子，也可能是一只蚂蚁。活下去，找到同类、打动异性，留下尽可能多的后代。投胎就是刚出生：有的有妈妈照顾，有的一出生就得靠自己，这时候最危险。从幼年、成年到老年，一生要一到三个小时，不死可以一直玩下去。</p>
   <div class="world-map" id="map" role="application" aria-label="世界地图，点一个地方">
     <canvas></canvas>
   </div>
@@ -180,7 +181,7 @@
 <script src="/life/geo.js"></script>
 <script src="/life/geo-draw.js?v=3"></script>
 <script src="/games/rules/animals-data.js?v=1"></script>
-<script src="/games/rules/animals.js?v=2"></script>
-<script type="module" src="/dongwu/game.js?v=3"></script>
+<script src="/games/rules/animals.js?v=3"></script>
+<script type="module" src="/dongwu/game.js?v=4"></script>
 </body>
 </html>

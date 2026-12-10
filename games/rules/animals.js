@@ -14,8 +14,14 @@
   const VIEW = 75; // 玩家能收到多远的动物
   const BOTS = 55; // 只有电脑动物时，区域里大约有多少只
   const CAP = 130; // 一个区域最多多少只（超过了新生的不再出现在地图上，但照样算后代）
-  const ADULT = 0.15; // 活到寿命的 15% 成年
+  // 一生：新生（寿命的前 3%）→ 幼年 → 成年（15%）→ 老年（85%）。
+  // 资料里的寿命（20–60）乘 LIFE_SCALE 是真实的分钟数，一生一到三个小时，不死就一直玩下去
+  const LIFE_SCALE = 3;
+  const NEWBORN = 0.03;
+  const ADULT = 0.15;
   const OLD = 0.85;
+  // 哺乳动物和鸟：妈妈喂奶、喂食，护着孩子；别的动物生下来（孵出来）就得靠自己
+  const cares = sp => sp.cls === 'm' || sp.cls === 'b';
 
   // ---------- 地图上选点：经纬度 → 区域（生境 + 大洲） ----------
 
@@ -84,7 +90,8 @@
   function canHunt(pred, prey, preyYoung = false, packBonus = 0) {
     if (pred === prey) return false;
     if (!['C', 'S', 'O', 'I'].includes(pred.diet)) return false;
-    let preySize = prey.size - (preyYoung ? 1 : 0);
+    // preyYoung：true 或 1 是幼年（小一级），2 是刚出生（小两级）
+    let preySize = prey.size - (preyYoung === true ? 1 : preyYoung || 0);
     const power = pred.size + packBonus;
     if (pred.diet === 'I') {
       if (!(prey.cls === 'i' || prey.cls === 'o' || (prey.cls === 'a' && prey.size === 1))) return false;
@@ -247,7 +254,7 @@
     makeEnt(sp, { x, z, age, bot = true, parent = null }) {
       const ent = {
         id: this.nextId++, sp, x, z, h: Math.random() * Math.PI * 2, sex: Math.random() < 0.5 ? 0 : 1,
-        age, life: sp.life * 60 * (0.9 + Math.random() * 0.2), food: 70 + Math.random() * 30, water: 80, hp: 100, energy: 100,
+        age, life: sp.life * 60 * LIFE_SCALE * (0.9 + Math.random() * 0.2), mother: null, kids: null, food: 70 + Math.random() * 30, water: 80, hp: 100, energy: 100,
         bot, parent, tx: null, tz: null, run: false, target: null, act: null, eating: false,
         courted: new Map(), pregnant: null, cooldown: 0, attackCd: 0, signalCd: 0, aiCd: Math.random() * 2,
         alarmFrom: null, alarmUntil: 0, deterred: new Map(), knownFood: null, lastHit: null, brave: 0,
@@ -283,7 +290,7 @@
         const p = [{ x: 3, z: along }, { x: SIZE - 3, z: along }, { x: along, z: 3 }, { x: along, z: SIZE - 3 }][side];
         if (this.canStand(sp, p.x, p.z)) place = p;
       }
-      const life = sp.life * 60;
+      const life = sp.life * 60 * LIFE_SCALE;
       return this.makeEnt(sp, { ...place, age: life * (0.12 + Math.random() * 0.55) });
     }
 
@@ -301,16 +308,40 @@
           return old;
         }
       }
+      // 投胎就是刚出生：哺乳动物和鸟生在妈妈身边，别的动物和几个兄弟姐妹一起孵出来
       const sp = pick(this.pool);
-      const place = this.spot(sp);
-      const ent = this.makeEnt(sp, { ...place, age: sp.life * 60 * 0.1, bot: false });
+      let mother = null;
+      if (cares(sp)) {
+        const mothers = [...this.ents.values()].filter(o => o.sp === sp && o.sex === 1 && o.bot && this.adult(o) && !this.old(o));
+        mother = mothers.length ? pick(mothers) : null;
+        if (!mother) {
+          const place = this.spot(sp);
+          mother = this.makeEnt(sp, { ...place, age: sp.life * 60 * LIFE_SCALE * 0.3 });
+          mother.sex = 1;
+        }
+        mother.food = Math.max(mother.food, 70);
+      }
+      const place = this.spot(sp, mother);
+      const ent = this.makeEnt(sp, { ...place, age: 0, bot: false });
+      if (mother) this.adopt(mother, ent);
+      else if (litterOf(sp) >= 8) {
+        for (let i = 0; i < 2 && this.ents.size < CAP; i++) this.makeEnt(sp, { ...this.spot(sp, ent), age: 0 });
+      }
       ent.pid = pid;
       ent.lifeKey = lifeKey || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-      ent.food = 85;
+      ent.food = 80;
+      ent.water = 90;
       ent.stats = { born: this.time, offspring: 0, kills: 0, signals: 0, mates: 0 };
       const player = { ent, inbox: [], stats: ent.stats };
       this.players.set(pid, player);
+      if (mother) this.tell(player, `你出生了！妈妈就在身边，小地图上的蓝点就是她。刚出生走不快，跟紧她：她会喂你、护着你。`, 'birth', mother);
+      else this.tell(player, `你${['f', 'i', 'o', 'a', 'r'].includes(sp.cls) ? '从卵里孵出来' : '出生'}了！没有父母照顾，一切靠自己。刚出生很弱，先躲着天敌找点吃的。`, 'birth', ent);
       return ent;
+    }
+
+    adopt(mother, kid) {
+      kid.mother = mother.id;
+      (mother.kids || (mother.kids = new Set())).add(kid.id);
     }
 
     // 玩家关了网页：这只动物交给电脑接着过日子
@@ -344,6 +375,10 @@
 
     // ---------- 状态 ----------
 
+    newborn(e) { return e.age < e.life * NEWBORN; }
+    // 0 成年，1 幼年，2 刚出生：天敌眼里小几级
+    youth(e) { return this.newborn(e) ? 2 : this.adult(e) ? 0 : 1; }
+    stage(e) { return this.newborn(e) ? 'newborn' : !this.adult(e) ? 'young' : this.old(e) ? 'old' : 'adult'; }
     adult(e) { return e.age >= e.life * ADULT; }
     old(e) { return e.age >= e.life * OLD; }
     needsWater(e) {
@@ -372,12 +407,13 @@
       }
     }
     edible(pred, prey) {
-      return canHunt(pred.sp, prey.sp, !this.adult(prey), this.pack(pred)) && (pred.deterred.get(prey.id) || 0) < this.time;
+      return canHunt(pred.sp, prey.sp, this.youth(prey), this.pack(pred)) && (pred.deterred.get(prey.id) || 0) < this.time;
     }
     reach(e) { return 1.2 + e.sp.size * 0.45; }
     speed(e) {
       let v = e.sp.speed * (e.run ? 1 : 0.55);
-      if (!this.adult(e)) v *= 0.75;
+      if (this.newborn(e)) v *= cares(e.sp) ? 0.4 : 0.6;
+      else if (!this.adult(e)) v *= 0.75;
       if (this.old(e)) v *= 0.7;
       if (e.hp < 30) v *= 0.7;
       return v;
@@ -498,7 +534,7 @@
       const at = { x: e.x, z: e.z };
       if (sig.kind === 'deter') {
         const scary = key === 'warn' || e.sp.size + 1 >= o.sp.size;
-        if (scary && canHunt(o.sp, e.sp, !this.adult(e), 1)) {
+        if (scary && canHunt(o.sp, e.sp, this.youth(e), 1)) {
           o.deterred.set(e.id, this.time + (key === 'warn' ? 25 : 10));
           if (o.target === e.id && o.act === 'hunt') { o.target = null; o.act = null; }
           this.tellEnt(o, `${e.sp.name}冲你${sig.name}，${key === 'warn' ? '它有毒或者会伤人，最好别碰' : '看起来不好惹'}`, 'info', at);
@@ -607,6 +643,17 @@
       } else e.energy = Math.min(100, e.energy + dt * 6);
       if (e.food <= 0 || e.water <= 0) e.hp -= dt * 2;
       else if (e.food > 25 && e.water > 25) e.hp = Math.min(100, e.hp + dt * 1.2);
+      // 吃奶、等妈妈喂：没成年、待在妈妈身边就不太会饿
+      if (e.mother && !this.adult(e)) {
+        const mom = this.ents.get(e.mother);
+        if (!mom) e.mother = null;
+        else if (dist2(mom, e) < 64 && mom.food > 20) {
+          const share = dt * (this.newborn(e) ? 1.6 : 0.7);
+          e.food = Math.min(100, e.food + share);
+          if (e.sp.cls === 'm') e.water = Math.min(100, e.water + share * 0.8);
+          mom.food -= share * 0.3;
+        }
+      }
       e.food = Math.max(0, e.food);
       e.water = Math.max(0, e.water);
       // 怀孕：时候到了生下一窝
@@ -654,7 +701,8 @@
       for (let i = 0; i < shown; i++) {
         if (this.ents.size >= CAP) break;
         const place = this.spot(sp, mother);
-        this.makeEnt(sp, { ...place, age: 0, parent: mother.pid || mother.pregnant.fatherPid || mother.lineage || null });
+        const kid = this.makeEnt(sp, { ...place, age: 0, parent: mother.pid || mother.pregnant.fatherPid || mother.lineage || null });
+        if (cares(sp)) this.adopt(mother, kid);
       }
       for (const parent of [mother, father]) {
         if (parent && parent.stats) parent.stats.offspring += litter;
@@ -667,7 +715,7 @@
 
     mate(a, b) {
       const female = a.sex === 1 ? a : b, male = a.sex === 1 ? b : a;
-      const gestation = clamp(female.life * 0.05, 20, 140);
+      const gestation = clamp(female.life * 0.03, 40, 300);
       female.pregnant = { due: this.time + gestation, father: male.id, fatherPid: male.pid || null, litter: litterOf(female.sp) };
       male.cooldown = 50;
       female.food -= 10;
@@ -711,7 +759,7 @@
       if (e.attackCd > 0) return;
       e.attackCd = 1;
       const power = e.sp.size + this.pack(e) + (this.adult(e) ? 0 : -1);
-      const prey = o.sp.size + (this.adult(o) ? 0 : -1);
+      const prey = o.sp.size - this.youth(o);
       const dmg = clamp(28 * Math.pow(Math.max(1, power) / Math.max(1, prey), 0.8), 10, 90);
       o.hp -= dmg;
       o.lastHit = { t: this.time, name: e.sp.name, id: e.id };
@@ -808,6 +856,7 @@
 
     think(e, dt) {
       e.aiCd -= dt;
+      if (e.kids && this.guard(e)) return;
       // 逃命最要紧：每步都看
       const threatId = this.nearestThreat(e, this.sense(e) * (e.alarmUntil > this.time ? 1.3 : 0.8));
       const threat = threatId && this.ents.get(threatId);
@@ -910,6 +959,50 @@
       }
     }
 
+    // 妈妈护崽：孩子被追就冲上去吓走天敌（体型差不多才吓得走），孩子走远了就回去找它
+    guard(e) {
+      let near = null, nd = Infinity;
+      for (const id of e.kids) {
+        const kid = this.ents.get(id);
+        if (!kid || this.adult(kid)) { e.kids.delete(id); continue; }
+        // 有没有天敌盯上了孩子
+        for (const o of this.ents.values()) {
+          if (o.target !== kid.id || o.act !== 'hunt' || dist2(o, e) > 30 * 30) continue;
+          if (e.attackCd > 0 || e.guardCd > this.time) continue;
+          e.guardCd = this.time + 2;
+          const key = e.sp.signals.find(k => SIGNALS[k].kind === 'deter');
+          if (key && e.signalCd <= 0) this.emit(e, key);
+          e.tx = o.x; e.tz = o.z; e.run = true;
+          const odds = clamp(0.45 + 0.2 * (e.sp.size - o.sp.size), 0.08, 0.95);
+          if (Math.random() < odds) {
+            o.deterred.set(kid.id, this.time + 20);
+            o.deterred.set(e.id, this.time + 20);
+            o.target = null; o.act = null; o.run = false;
+            o.alarmFrom = { x: e.x, z: e.z }; o.alarmUntil = this.time + 4;
+            this.tellEnt(kid, `妈妈冲上去把${o.sp.name}赶走了！`, 'contact', e);
+            this.tellEnt(o, `${e.sp.name}妈妈护着孩子冲过来，你退开了。`, 'info', e);
+          } else this.tellEnt(kid, `妈妈想赶走${o.sp.name}，可它太凶了——快跑！`, 'alarm', o, `guard:${o.id}`);
+          return true;
+        }
+        if (!kid.bot && kid.alarmUntil > this.time && dist2(kid, e) < 40 * 40) {
+          e.tx = kid.x; e.tz = kid.z;
+          return true;
+        }
+        const d = dist2(kid, e);
+        if (d < nd) { nd = d; near = kid; }
+      }
+      if (!e.kids.size) { e.kids = null; return false; }
+      // 孩子是玩家：别离它太远；是电脑：不时回头看看
+      if (near && nd > (near.bot ? 14 * 14 : 7 * 7) && !(this.nearestThreat(e, this.sense(e) * 0.6))) {
+        e.target = null; e.act = null;
+        e.tx = near.x + (Math.random() - 0.5) * 3;
+        e.tz = near.z + (Math.random() - 0.5) * 3;
+        e.run = nd > 30 * 30;
+        return true;
+      }
+      return false;
+    }
+
     // ---------- 发给玩家的 ----------
 
     // 自己的状态、附近的动物（id、物种、x、z、朝向、状态位、性别）、附近吃剩多少的食物点、刚发的信号
@@ -927,7 +1020,8 @@
       if (!e) return out;
       out.me = {
         id: e.id, food: Math.round(e.food), water: Math.round(e.water), hp: Math.round(e.hp), energy: Math.round(e.energy),
-        age: Math.round(e.age), life: Math.round(e.life), adult: this.adult(e), old: this.old(e), ready: this.ready(e),
+        age: Math.round(e.age), life: Math.round(e.life), adult: this.adult(e), old: this.old(e), ready: this.ready(e), stage: this.stage(e),
+        mother: e.mother && this.ents.has(e.mother) ? e.mother : null,
         pregnant: e.pregnant ? Math.max(0, Math.round(e.pregnant.due - this.time)) : null, run: e.run,
         offspring: e.stats.offspring, kills: e.stats.kills, target: e.target, act: e.act, signalCd: Math.max(0, Math.round(e.signalCd * 10) / 10),
       };
@@ -937,7 +1031,8 @@
         if (dist2(o, e) > v2) continue;
         const flags = (this.adult(o) ? 0 : 1) | (o.pregnant ? 2 : 0) | (o.run ? 8 : 0) | (o.eating ? 16 : 0)
           | (this.ready(o) ? 32 : 0) | (!o.bot ? 64 : 0) | (o.parent && o.parent === pid ? 128 : 0)
-          | (o.target === e.id && o.act === 'hunt' ? 256 : 0) | (o.hp < 40 ? 512 : 0);
+          | (o.target === e.id && o.act === 'hunt' ? 256 : 0) | (o.hp < 40 ? 512 : 0)
+          | (this.newborn(o) ? 1024 : 0) | (o.id === e.mother ? 2048 : 0);
         out.ents.push([o.id, o.sp.index, Math.round(o.x * 10) / 10, Math.round(o.z * 10) / 10, Math.round(o.h * 100) / 100, flags, o.sex]);
       }
       out.nodes = [];
@@ -959,7 +1054,7 @@
   }
 
   return {
-    SIZE, TICK, DAY, VIEW, World, zoneOf, landBiome, regionAt, parseRegion, regionName, poolFor, terrain, canHunt, compass,
+    SIZE, TICK, DAY, VIEW, LIFE_SCALE, NEWBORN, ADULT, OLD, cares, World, zoneOf, landBiome, regionAt, parseRegion, regionName, poolFor, terrain, canHunt, compass,
     SPECIES, BY_KEY, SIGNALS, MODS, BIOMES, FOOD, ZONES, DIETS, data: D,
   };
 });
