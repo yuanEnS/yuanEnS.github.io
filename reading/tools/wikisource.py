@@ -77,7 +77,16 @@ def unique(items):
     return out
 
 
+def mengxi_chapters(links):
+    # 页眉也链接到序，卷名中另有附注模板，只取目录行。
+    return unique([(target, line_title(line)) for _, target, _, line in links
+                   if line.startswith('*') and re.fullmatch(r'夢溪筆談/(序|卷\d+|補筆談|續筆談)', target)])
+
+
 WORKS = {
+    'mengxibitan': {'main': '夢溪筆談', 'select': mengxi_chapters},
+    'jinghuayuan': {'main': '鏡花緣', 'select': numbered('鏡花緣/第')},
+    'chajing': {'main': '茶經', 'select': matching(r'^茶經/[一二三四五六七八九十]之.$')},
     'hongloumeng': {'main': '紅樓夢', 'select': numbered('紅樓夢/第')},
     'xiyouji': {'main': '西遊記', 'select': numbered('西遊記/第')},
     'shuihuzhuan': {'main': '水滸傳 (100回本)', 'select': matching(r'^水滸傳 \(100回本\)/(引首|第\d+回)$')},

@@ -153,6 +153,51 @@
       "lang": "en"
     },
     {
+      "id": "lost-world",
+      "se": "arthur-conan-doyle/the-lost-world",
+      "title": "The Lost World",
+      "zh": "失落的世界",
+      "author": "Arthur Conan Doyle",
+      "year": 1912,
+      "genres": [
+        "科幻",
+        "冒险"
+      ],
+      "level": "进阶",
+      "intro": "一张模糊的照片引来满堂嘲笑。为了证明史前动物还活着，查林杰教授带队登上南美高原，随行的年轻记者写下了这趟险旅。",
+      "lang": "en"
+    },
+    {
+      "id": "three-men-in-a-boat",
+      "se": "jerome-k-jerome/three-men-in-a-boat",
+      "title": "Three Men in a Boat",
+      "zh": "三人同舟",
+      "author": "Jerome K. Jerome",
+      "year": 1889,
+      "genres": [
+        "幽默",
+        "冒险"
+      ],
+      "level": "进阶",
+      "intro": "三个朋友认定自己操劳过度，决定带着狗去泰晤士河上划船休养。光是收拾行李，就够他们忙活一晚。",
+      "lang": "en"
+    },
+    {
+      "id": "dorian-gray",
+      "se": "oscar-wilde/the-picture-of-dorian-gray",
+      "title": "The Picture of Dorian Gray",
+      "zh": "道林·格雷的画像",
+      "author": "Oscar Wilde",
+      "year": 1891,
+      "genres": [
+        "小说",
+        "哥特"
+      ],
+      "level": "挑战",
+      "intro": "道林许愿让画像替自己变老。一次残忍的告别之后，他发现画中人的嘴角第一次变了模样。",
+      "lang": "en"
+    },
+    {
       "id": "hongloumeng",
       "source": "wikisource",
       "lang": "zh",
@@ -382,6 +427,48 @@
       ],
       "level": "进阶",
       "intro": "作者回忆与妻子陈芸的日常生活，平淡真挚。原书六记，流传下来的只有前四记，后两记已经失传（流行的续本是后人伪作，这里不收）。"
+    },
+    {
+      "id": "mengxibitan",
+      "source": "wikisource",
+      "lang": "zh",
+      "title": "梦溪笔谈",
+      "author": "沈括",
+      "era": "北宋",
+      "genres": [
+        "科学",
+        "笔记"
+      ],
+      "level": "挑战",
+      "intro": "磁针为何不正指南方？毕昇怎样用泥活字印书？沈括把观察、试验和见闻写成短札，随手翻开就能读上一则。"
+    },
+    {
+      "id": "jinghuayuan",
+      "source": "wikisource",
+      "lang": "zh",
+      "title": "镜花缘",
+      "author": "李汝珍",
+      "era": "清",
+      "genres": [
+        "小说",
+        "奇幻",
+        "冒险"
+      ],
+      "level": "进阶",
+      "intro": "唐敖随商船出海，在君子国碰上争着多付钱的买主，又在两面国见到脑后藏着另一张脸的人。全书一百回。"
+    },
+    {
+      "id": "chajing",
+      "source": "wikisource",
+      "lang": "zh",
+      "title": "茶经",
+      "author": "陆羽",
+      "era": "唐",
+      "genres": [
+        "生活"
+      ],
+      "level": "进阶",
+      "intro": "从辨认茶树、采制茶饼，到看水沸的火候、分茶入碗，陆羽用十篇短文讲清唐人怎样喝茶。"
     }
   ]
 }

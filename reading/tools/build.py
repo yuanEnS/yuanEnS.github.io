@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import warnings
 import zipfile
@@ -81,6 +82,14 @@ def download(book, cache):
         raise SystemExit(f'找不到 {book["se"]} 的下载链接')
     url = 'https://standardebooks.org' + found.group(1) + '?source=download'
     data = urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'static-reading-builder/1.0'}), timeout=120).read()
+    # Standard Ebooks 有时先返回带临时下载链接的刷新页。
+    if not data.startswith(b'PK'):
+        meta = BeautifulSoup(data, 'html.parser').find('meta', attrs={'http-equiv': 'refresh'})
+        target = meta.get('content', '').partition('url=')[2].strip() if meta else ''
+        url = urllib.parse.urljoin(url, target)
+        if not target or not url.startswith('https://standardebooks.org/ebooks/'):
+            raise SystemExit(f'{book["se"]} 找不到 EPUB 下载地址')
+        data = urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'static-reading-builder/1.0'}), timeout=120).read()
     with open(path, 'wb') as handle:
         handle.write(data)
     time.sleep(1)  # 别太快
