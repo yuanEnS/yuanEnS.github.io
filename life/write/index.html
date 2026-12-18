@@ -124,7 +124,7 @@
     return { title: $('title').value, date: $('date').value, tags: $('tags').value, body: $('text').value, rights: $('rights').value, public: $('public').checked };
   }
 
-  function fill(post) {
+  function fill(post, preview = false) {
     currentId = post.id || null;
     counted = !!post.counted;
     $('title').value = post.title || '';
@@ -137,7 +137,7 @@
     $('new-post').hidden = $('remove').hidden = !currentId;
     $('publish').textContent = currentId && !post.draft ? '保存修改' : '发布';
     $('save-draft').textContent = currentId && !post.draft ? '改成草稿' : '存为草稿';
-    showEditor();
+    setPreview(preview);
     showQuota();
     images.refresh();
   }
@@ -163,11 +163,15 @@
     }
   }
 
-  function showEditor() {
-    $('preview').hidden = true;
-    $('text').hidden = false;
-    $('preview-toggle').setAttribute('aria-pressed', 'false');
-    $('preview-toggle').textContent = '预览';
+  function setPreview(on) {
+    if (on) {
+      $('preview').innerHTML = renderBody($('text').value) || '<p>还没有内容。</p>';
+      renderMath($('preview'));
+    }
+    $('preview').hidden = !on;
+    $('text').hidden = on;
+    $('preview-toggle').setAttribute('aria-pressed', String(on));
+    $('preview-toggle').textContent = on ? '继续写' : '预览';
   }
 
   // 在光标处排版：选中文字时包住它，整行的格式加在行首
@@ -203,7 +207,7 @@
     try {
       const { id, counted: spent } = await api('/life/save', { id: currentId, ...values(), draft, place: $('place').checked });
       clearAutosave();
-      fill({ id, ...values(), draft: draft ? 1 : 0, counted: spent });
+      fill({ id, ...values(), draft: draft ? 1 : 0, counted: spent }, !draft);
       history.replaceState(null, '', `/life/write/?id=${id}`);
       await loadPosts();
       say(done);
@@ -276,17 +280,7 @@
     button.addEventListener('click', () => TOOLS[button.dataset.tool]());
   });
 
-  $('preview-toggle').addEventListener('click', () => {
-    const on = $('preview').hidden;
-    if (on) {
-      $('preview').innerHTML = renderBody($('text').value) || '<p>还没有内容。</p>';
-      renderMath($('preview'));
-    }
-    $('preview').hidden = !on;
-    $('text').hidden = on;
-    $('preview-toggle').setAttribute('aria-pressed', String(on));
-    $('preview-toggle').textContent = on ? '继续写' : '预览';
-  });
+  $('preview-toggle').addEventListener('click', () => setPreview($('preview').hidden));
 
   $('form').addEventListener('input', autosave);
   $('form').addEventListener('submit', e => {
