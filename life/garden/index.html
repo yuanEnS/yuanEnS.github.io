@@ -135,6 +135,11 @@
       <p class="choice-row"><span class="choice-label">按</span>
         <label><input type="radio" name="calendar" value="solar" checked> 阳历</label>
         <label><input type="radio" name="calendar" value="lunar"> 农历</label><span class="hint">过</span></p>
+      <p class="choice-row"><label><input type="checkbox" id="no-year"> 只记月日（年份未知）</label></p>
+      <p class="choice-row" id="annual-row" hidden>
+        <select class="field short" id="annual-month" aria-label="月份"></select>
+        <select class="field short" id="annual-day" aria-label="日"></select>
+        <span class="hint">可设每年提醒，不计算年龄或周年数</span></p>
       <p class="choice-row" id="lunar-row" hidden><span class="choice-label">农历</span>
         <input class="field short" id="lunar-year" type="number" min="1901" max="2099" inputmode="numeric" aria-label="农历哪一年"> 年
         <select class="field short" id="lunar-month" aria-label="农历几月"></select>
@@ -191,7 +196,7 @@
 <script src="/life/geo.js"></script>
 <script src="/life/geo-draw.js?v=3"></script>
 <script src="/life/garden-map.js?v=4"></script>
-<script src="/life/lunar.js?v=1"></script>
+<script src="/life/lunar.js?v=2"></script>
 <script src="/life/cycle.js?v=1"></script>
 <script src="/life/images.js?v=2"></script>
 <script>
@@ -299,11 +304,27 @@
     fillLunarDays(l.day);
     showLunarSolar();
   }
+  function fillAnnual(month, day) {
+    const lunar = isLunar();
+    const length = lunar ? 30 : new Date(Date.UTC(2000, month, 0)).getUTCDate();
+    function options(id, count, value, label) {
+      const field = $(id);
+      field.replaceChildren(...Array.from({ length: count }, (_, i) =>
+        Object.assign(el('option', '', label(i + 1)), { value: String(i + 1) })));
+      field.value = String(Math.min(value, count));
+    }
+    options('annual-month', 12, month, m => lunar ? Lunar.monthName(m) : m + '月');
+    options('annual-day', length, day, d => lunar ? Lunar.dayName(d) : d + '日');
+  }
   function showCalendar() {
     const lunar = data.garden.kind === 'dates' && isLunar();
-    $('lunar-row').hidden = !lunar;
-    $('date-label').hidden = lunar;
-    $('item-date').required = data.garden.kind === 'dates' && !lunar;
+    const annual = $('no-year').checked;
+    $('annual-row').hidden = !annual;
+    $('lunar-row').hidden = !lunar || annual;
+    $('lunar-year').disabled = !lunar || annual;
+    $('item-date').disabled = lunar || annual;
+    $('date-label').hidden = lunar || annual;
+    $('item-date').required = data.garden.kind === 'dates' && !lunar && !annual;
   }
 
   function byline(item) {
@@ -472,10 +493,15 @@
       const card = el('div', 'date-card');
       const big = el('p', 'date-count');
       const small = el('p', 'date-next');
-      const gap = dayNumber(now) - dayNumber(item.date);
-      const lunarText = item.lunar ? `农历${Lunar.name(Lunar.toLunar(item.date))}` : '';
-      const when = [lunarText, cnDate(item.date)].filter(Boolean).join(' · ');
-      if (item.date_type === 'birthday' && gap >= 0) {
+      const annual = Lunar.monthDay(item.date, item.lunar);
+      const gap = annual ? null : dayNumber(now) - dayNumber(item.date);
+      const lunarText = item.lunar ? `农历${Lunar.name(annual || Lunar.toLunar(item.date))}` : '';
+      const when = annual ? (lunarText || `${annual.month}月${annual.day}日`) : [lunarText, cnDate(item.date)].filter(Boolean).join(' · ');
+      if (annual) {
+        if (next.days === 0) big.append(el('b', '', '就是今天'));
+        else big.append('还有 ', el('b', '', String(next.days)), ' 天');
+        small.textContent = '每年' + when + (next.days ? ' · 下次 ' + cnDate(next.date) : '');
+      } else if (item.date_type === 'birthday' && gap >= 0) {
         // 生日：大字是离下一个生日还有几天
         const age = next.years;
         if (next.days === 0) big.append(el('b', '', '今天'), ` 是 ${age} 岁生日`);
@@ -521,6 +547,7 @@
     $('item-body').value = '';
     $('item-date').value = data.garden.kind === 'dates' ? today() : '';
     if (data.garden.kind === 'dates') {
+      $('no-year').checked = false;
       setRadio('date-type', 'anniversary');
       setRadio('calendar', 'solar');
       setRemind(null);
@@ -547,12 +574,15 @@
     editing = item;
     $('item-title').value = item.title;
     $('item-body').value = item.body;
-    $('item-date').value = item.date;
+    $('item-date').value = (item.date || '').startsWith('--') ? '' : item.date;
     if (data.garden.kind === 'dates') {
       setRadio('date-type', item.date_type === 'birthday' ? 'birthday' : 'anniversary');
       setRadio('calendar', item.lunar ? 'lunar' : 'solar');
       setRemind(item.remind);
-      setLunarFrom(item.date);
+      const annual = Lunar.monthDay(item.date, item.lunar);
+      $('no-year').checked = !!annual;
+      if (annual) fillAnnual(annual.month, annual.day);
+      else setLunarFrom(item.date);
       showCalendar();
     }
     $('item-done').checked = !!item.done;
@@ -925,11 +955,37 @@
   }
 
   document.querySelectorAll('input[name="calendar"]').forEach(input => input.addEventListener('change', () => {
+    if ($('no-year').checked) {
+      fillAnnual(Number($('annual-month').value), Number($('annual-day').value));
+      showCalendar();
+      return;
+    }
     // 换历法时把已经选的日子换算过去
     if (isLunar()) setLunarFrom($('item-date').value || today());
     else if (lunarToSolar()) $('item-date').value = lunarToSolar();
     showCalendar();
   }));
+  $('annual-month').addEventListener('change', () => {
+    fillAnnual(Number($('annual-month').value), Number($('annual-day').value));
+  });
+  $('no-year').addEventListener('change', () => {
+    if ($('no-year').checked) {
+      const [, m, d] = ($('item-date').value || today()).split('-').map(Number);
+      fillAnnual(isLunar() ? parseInt($('lunar-month').value, 10) : m, isLunar() ? Number($('lunar-day').value) : d);
+    } else if (isLunar()) {
+      $('lunar-year').value = '';
+      fillLunarMonths(null, $('annual-month').value);
+      fillLunarDays(Number($('annual-day').value));
+      $('lunar-solar').textContent = '请填写年份';
+    } else {
+      const year = $('item-date').value.slice(0, 4);
+      $('item-date').value = year ? year + annualDate().slice(1) : '';
+    }
+    showCalendar();
+  });
+  function annualDate() {
+    return '--' + $('annual-month').value.padStart(2, '0') + '-' + $('annual-day').value.padStart(2, '0');
+  }
   $('lunar-year').addEventListener('input', () => {
     const year = Number($('lunar-year').value);
     if (year >= 1901 && year <= 2099) {
@@ -959,7 +1015,8 @@
     if (data.garden.kind === 'dates') {
       body.date_type = radio('date-type');
       body.lunar = isLunar();
-      if (body.lunar) {
+      if ($('no-year').checked) body.date = annualDate();
+      else if (body.lunar) {
         body.date = lunarToSolar();
         if (!body.date) {
           $('item-message').textContent = '这个农历日子不存在（比如那一年没有这个闰月），换一天。';
