@@ -98,3 +98,18 @@ summary{cursor:pointer}
 .compact #controls button{height:38px;min-width:40px;padding:0 10px}
 .compact .net{font-size:10px}
 .compact #stage .tile b{font-size:11px;padding:3px 7px}
+#friends{height:36px;font-size:14px;padding:0 12px}
+#book,#incoming{width:min(440px,94vw);overflow-wrap:anywhere}
+#book h2{margin:0 auto 0 0}
+#book p,#incoming p{font-size:14px;margin:12px 0}
+#book button{padding:0 12px;height:40px}
+#bookClose{background:none}
+#addContact{margin-top:12px}
+#roster{max-height:42dvh;overflow:auto;color:#565975;font-size:14px}
+.contact{display:flex;align-items:center;gap:6px;border-top:1px solid #e6e5f4;padding:10px 0}
+.contact span{min-width:0;flex:1}
+.contact button:last-child{background:none;color:#a74153}
+#feedback{margin-top:8px;color:#ac334d}
+#decline{background:#ffedef;color:#ab2939}
+.compact #friends{display:none}
+@media(max-width:540px){#friends,#mini{padding:0 6px;font-size:13px}body:has(#call:not([hidden])) header a{display:none}header{justify-content:space-between}#status{margin:0}#quality{margin-left:0}}

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="icon192.png"><link rel="apple-touch-icon" href="icon192.png"><link rel="manifest" href="manifest.webmanifest"><title>云见 · 视频通话</title>
-<link rel="stylesheet" href="style.css?v=4">
-<header><a href="https://yuanens.com/software/" aria-label="返回软件园"><strong><i data-icon="video"></i>云见</strong></a><span id="status">视频通话</span><select id="quality" aria-label="发送画质"><option value="low">流畅</option><option value="tiny">极省流</option><option value="normal">清晰</option></select><button id="mini" hidden>小窗</button><button id="info" data-icon="help" aria-label="使用帮助"></button></header>
+<link rel="stylesheet" href="style.css?v=5">
+<header><a href="https://yuanens.com/software/" aria-label="返回软件园"><strong><i data-icon="video"></i>云见</strong></a><span id="status">视频通话</span><button hidden id="friends">好友</button><select id="quality" aria-label="发送画质"><option value="low">流畅</option><option value="tiny">极省流</option><option value="normal">清晰</option></select><button id="mini" hidden>小窗</button><button id="info" data-icon="help" aria-label="使用帮助"></button></header>
 <main id="home">
 <section><small>YUNJIAN &nbsp; / &nbsp; VIDEO CALLS</small><h1>见一面吧。</h1><p>创建房间，把链接发给想见的人。</p>
 <div id="account">正在核验账号…</div>
@@ -19,5 +19,9 @@
 <main id="call" hidden><div id="stage"></div><aside hidden><div class="row"><b>聊天</b><button id="close" data-icon="close" aria-label="关闭聊天"></button></div><div id="messages"></div><form class="row" id="chat"><input id="message" maxlength="500" placeholder="发送消息…" aria-label="消息"><button>发送</button></form></aside></main>
 <div id="controls"><button id="mic" aria-label="开启麦克风"></button><button id="cam" aria-label="开启摄像头"></button><button id="share" hidden data-icon="share" aria-label="共享屏幕"></button><button id="talk" hidden data-icon="chat" aria-label="聊天"></button><button hidden id="invite" data-icon="link">邀请</button><button hidden id="leave" data-icon="phone">离开</button></div>
 <div id="toast" role="status" hidden></div>
-<dialog><h2>如何通话</h2><button id="probe" hidden>中继自测</button><div id="probeResult" role="status"></div><p>换机时保留原设备在线，在新设备登录相同账号，点「接续会议」。摄像头和麦克风按新设备的设置开启。</p><p>点击预览下方的按钮开启麦克风和摄像头，并允许浏览器访问。也可以关闭设备直接进入。</p><p>创建房间后点击「邀请」，将链接发给朋友。对方可以用链接或在同一站点输入 12 位房间号加入。已登录且知道房间号的人都能进入，请仅分享给信任的人。</p><p>iPhone 请用 Safari，安卓和电脑建议用 Chrome 或 Edge。通话时请保持网页在前台。主持人退出时会议结束。若启用中继，Cloudflare 可转发加密音视频。文字消息由房间服务转发，不保存聊天历史。</p><form method="dialog"><button class="primary">知道了</button></form></dialog>
-<script src="relay-check.js"></script><script src="app.js?v=4"></script></html>
+<dialog><h2>如何通话</h2><button id="probe" hidden>中继自测</button><div id="probeResult" role="status"></div><p>换机时保留原设备在线，在新设备登录相同账号，点「接续会议」。摄像头和麦克风按新设备的设置开启。</p><p>点击预览下方的按钮开启麦克风和摄像头，并允许浏览器访问。也可以关闭设备直接进入。</p><p>创建房间后点击「邀请」，将链接发给朋友。对方可以用链接或在同一站点输入 12 位房间号加入。已登录且知道房间号的人都能进入，请仅分享给信任的人。</p><p>iPhone 请用 Safari，安卓和电脑建议用 Chrome 或 Edge。通话时请保持网页在前台。最后一人离开才会结束会议。意外掉线会自动重连，仍有人在线时也可用原链接重新加入。若启用中继，Cloudflare 可转发加密音视频。文字消息由房间服务转发，不保存聊天历史。</p><form method="dialog"><button class="primary">知道了</button></form></dialog>
+<dialog id="book"><div class="row"><h2>我的好友</h2><button id="bookClose">关闭</button></div>
+<form id="addContact" class="row"><input type="email" placeholder="对方的账号邮箱" aria-label="好友邮箱" maxlength="100" required><button>添加</button></form>
+<p id="bookNote">申请会向对方显示你的账号邮箱。双方同意后，主持人可以直接呼叫在线好友。</p><div id="roster"></div><div id="feedback" role="status"></div></dialog>
+<dialog id="incoming"><small>云见 · 视频来电</small><h2 id="caller"></h2><p>接听后加入对方的会议，使用当前预览中的麦克风和摄像头设置。</p><div class="row"><button id="decline">拒接</button><button id="answer" class="primary">接听</button></div></dialog>
+<script src="relay-check.js"></script><script src="app.js?v=5"></script></html>

@@ -31,7 +31,7 @@ selfView.video.muted=true
 $('#preview').append(selfView.box)
 let auth,room,events,config
 function send(type,data,to){
- if(events?.readyState===WebSocket.OPEN)events.send(JSON.stringify({type,data,to}))
+ if(!expiry&&events?.readyState===WebSocket.OPEN)events.send(JSON.stringify({type,data,to}))
 }
 const current=()=>tracks.share||tracks.cam||null
 const state=()=>({cam:!!current(),mic:!!tracks.mic,sharing:!!tracks.share})
@@ -183,28 +183,46 @@ function connect(user,offer){
  if(offer)p.queue=describe().catch(()=>notice('无法发起通话'))
 }
 function count(){$('#status').textContent=room.match(/.{4}/g).join(' ')+' · '+(1+peers.size)+' 人'}
-function enter(key,create=false,resume){
+let retryTimer,attempts=0,expiry
+function reconnect(){
+ if(!auth||events)return
+ if(!expiry)expiry=setTimeout(()=>{reset();notice('重连超时，请点重新加入');lookup()},45000)
+ const delay=Math.min(8000,1000*2**attempts++)
+ $('#status').textContent='正在重连…'
+ clearTimeout(retryTimer)
+ retryTimer=setTimeout(()=>{if(auth&&!events)enter(room,false,null,{reconnect:auth.id,epoch:auth.epoch})},delay)
+}
+function clearRetry(){
+ clearTimeout(retryTimer);clearTimeout(expiry);expiry=null;attempts=0
+}
+function enter(key,create=false,resume,options={}){
  if(events)return
  if(!/^\d{12}$/.test(key))return notice('请填写 12 位房间号或邀请链接')
  room=key
  nick.value=nick.value.trim()||'访客'+Math.floor(100+Math.random()*900)
  if(!window.RTCPeerConnection)return notice('请用 Safari、Chrome 或 Edge 打开')
  const socket=events=new WebSocket('wss://'+backend+'/ws/'+room)
- socket.onopen=()=>socket.send(JSON.stringify({type:'hello',data:nick.value,token:sessionToken(),create,resume}))
- socket.onclose=()=>{if(events!==socket)return;events=null;if(auth){reset();notice('连接中断，请重新加入')}else notice('无法连接房间服务')}
+ const deadline=setTimeout(()=>{if(events===socket)socket.close()},14000)
+ socket.onopen=()=>socket.send(JSON.stringify({type:'hello',data:nick.value,token:sessionToken(),create,resume,reconnect:options.reconnect,epoch:options.epoch}))
+ socket.onclose=()=>{clearTimeout(deadline);if(events!==socket)return;events=null;if(auth)reconnect();else notice('无法连接房间服务')}
  events.onmessage=e=>{
    if(events!==socket)return
    const d=JSON.parse(e.data),p=peers.get(d.id)
    switch(d.type){
-    case 'denied':events.close();events=null;notice(d.reason);checkAccess();break
+    case 'denied':events.close();events=null;if(auth)reset();notice(d.reason);checkAccess();break
     case 'moved':reset();notice('会议已转到另一台设备');break
-    case 'ended':reset();notice('主持人已结束会议');break
+    case 'ended':reset();notice('会议已结束');break
     case 'full':events.close();events=null;notice('房间已满，最多 4 人');break
     case 'welcome':
+      clearTimeout(deadline)
+      const recovered=!!auth
+      clearRetry()
+      for(const p of peers.values()){p.pc.close();p.view.box.remove()}
+      peers.clear()
       nick.value=d.name||nick.value
       $('#handoff').hidden=true
       $('#mini').hidden=false
-      auth={id:d.id};config={iceServers:d.iceServers}
+      auth={id:d.id,epoch:d.epoch,host:d.host};config={iceServers:d.iceServers}
       $('#probe').hidden=!d.host
       if(d.host)notice(d.iceServers.some(s=>s.username)?'已启用中继备用线路':'当前仅支持直连')
       history.replaceState(null,'','#'+room)
@@ -213,7 +231,11 @@ function enter(key,create=false,resume){
       for(const b of [...controls.children].slice(2))b.hidden=false
       $('#share').hidden=!navigator.mediaDevices?.getDisplayMedia
       d.peers.forEach(u=>connect(u,true))
-      refresh();count();break
+      refresh();count()
+      if(recovered)notice('已重新加入会议')
+      if(options.call)ringFriend(options.call)
+      if(options.incoming)respond(options.incoming,'answer')
+      break
     case 'join':connect(d,false);count();notice(d.name+' 加入了房间');break
     case 'left':if(p){p.pc.close();p.view.box.remove();peers.delete(d.id);count();notice(p.name+' 离开了房间')}break
     case 'state':if(p){p.state=d.data;p.paint()}break
@@ -228,6 +250,11 @@ function enter(key,create=false,resume){
  }
 }
 function reset(){
+ history.replaceState(null,'',location.pathname)
+ clearRetry()
+ if(calling)contactSend({type:'cancel',to:calling})
+ calling=null
+ $('#book').close()
  closeMini()
  $('#mini').hidden=true
  $('#handoff').hidden=true
@@ -245,8 +272,8 @@ function reset(){
  code.value=room;refresh()
  $('#create').hidden=!canHost;$('h1').textContent='见一面吧。';$('section p').textContent='创建房间，把链接发给想见的人。';$('.divider').textContent='或加入已有房间'
 }
-$('#leave').onclick=()=>{reset();history.replaceState(null,'',location.pathname)}
-window.addEventListener('pagehide',()=>{if(events)reset();else Object.values(tracks).forEach(t=>t.stop())})
+$('#leave').onclick=()=>{reset();history.replaceState(null,'',location.pathname);setTimeout(lookup,500)}
+window.addEventListener('pagehide',()=>{if(events||auth)reset();else{for(const k of Object.keys(tracks)){tracks[k].stop();delete tracks[k]}refresh()}})
 $('#invite').onclick=async()=>{
  try{await navigator.clipboard.writeText(location.href);notice(['127.0.0.1','localhost'].includes(location.hostname)?'链接已复制，仅限本机打开':'邀请链接已复制')}
  catch{prompt('复制邀请链接',location.href)}
@@ -255,7 +282,8 @@ $('#talk').onclick=()=>{panel.hidden=!panel.hidden;$('#talk').classList.remove('
 $('#close').onclick=$('#talk').onclick
 $('#chat').onsubmit=e=>{e.preventDefault();const m=$('#message');if(m.value.trim())send('chat',m.value.trim());m.value=''}
 $('#create').type='button'
-$('#create').onclick=()=>enter(Array.from(crypto.getRandomValues(new Uint32Array(3)),x=>String(x%10000).padStart(4,'0')).join(''),true)
+const newRoom=()=>Array.from(crypto.getRandomValues(new Uint32Array(3)),x=>String(x%10000).padStart(4,'0')).join('')
+$('#create').onclick=()=>enter(newRoom(),true)
 $('#entry').onsubmit=e=>{e.preventDefault();enter(code.value.split('#').pop().replace(/\s/g,''))}
 code.value=location.hash.slice(1)
 if(code.value){$('h1').textContent='准备加入';$('section p').textContent='确认昵称和设备后，点击「加入」。';$('#create').hidden=true;$('.divider').textContent='邀请房间'}
@@ -274,15 +302,16 @@ async function checkAccess(action,target){
  $('#login').hidden=false
  canHost=false
  label.textContent='请使用本站正式账号登录后参会。'
- if(!token)return
+ if(!token){stopContacts();return}
  try{
    const load=()=>fetch('https://'+backend+'/access',{signal:AbortSignal.timeout(6000),method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action,target})})
    const r=await load().catch(()=>{backend='yuanens-yunjian.yuanens.workers.dev';return load()})
-   if(r.status===401)return
+   if(r.status===401){stopContacts();return}
    if(!r.ok)throw Error()
    const rights=await r.json()
    if(sessionToken()!==token)return
    showActive(rights.resume)
+   startContacts(token)
    canHost=rights.host
    $('#login').hidden=true
    $('#entry').hidden=false
@@ -306,7 +335,7 @@ $('#grant').onsubmit=e=>{
  checkAccess('grant',input.value)
  input.value=''
 }
-window.addEventListener('storage',e=>{if(e.key==='xiangqi:token')checkAccess()})
+window.addEventListener('storage',e=>{if(e.key==='xiangqi:token'){stopContacts();if(auth||events)reset();checkAccess()}})
 window.addEventListener('focus',()=>{if(!auth){if(!$('#login').hidden)checkAccess();else lookup()}})
 
 $('#probe').onclick=async()=>{
@@ -328,15 +357,17 @@ const handoff=$('#handoff')
 function showActive(active){
  handoff.hidden=!active||!!events
  if(handoff.hidden)return
+ $('#handoff b').textContent=active.rejoin?'会议仍在进行':'另一台设备正在开会'
+ $('#resume').textContent=active.rejoin?'重新加入':'接续会议'
  $('#roomHint').textContent=active.room.match(/.{4}/g).join(' ')
- $('#resume').onclick=()=>enter(active.room,false,active.id)
+ $('#resume').onclick=()=>enter(active.room,false,active.rejoin?null:active.id,{epoch:active.epoch})
 }
 async function lookup(){
  const token=sessionToken()
  if(auth||events||document.hidden||!token||$('#entry').hidden)return
  try{
    const r=await fetch('https://'+backend+'/access',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{"action":"lookup"}',signal:AbortSignal.timeout(6000)})
-   if(r.status===401)return checkAccess()
+   if(r.status===401){stopContacts();return checkAccess()}
    if(r.ok&&token===sessionToken())showActive((await r.json()).resume)
  }catch{}
 }
@@ -368,4 +399,115 @@ mini.onclick=async()=>{
    }else notice('当前浏览器不支持画中画，可使用桌面版置顶')
  }catch{notice('无法开启画中画，请检查浏览器与系统权限')}
 }
+
+let contacts,contactRetry,calling,incoming,bellTimer,rows=[]
+const book=$('#book'),bell=$('#incoming')
+function contactSend(msg){
+ if(contacts?.readyState===WebSocket.OPEN){contacts.send(JSON.stringify(msg));return true}
+ notice('好友服务尚未连接，请稍后再试')
+ return false
+}
+function ringFriend(to){
+ if(calling)contactSend({type:'cancel',to:calling})
+ calling=to
+ contactSend({type:'ring',to,room,epoch:auth.epoch})
+}
+function respond(call,type){contactSend({type,to:call.from,id:call.id})}
+function dismiss(){
+ clearTimeout(bellTimer);incoming=null;bell.close()
+ document.title='云见 · 视频通话'
+}
+function stopContacts(){
+ clearTimeout(contactRetry)
+ contacts?.close();contacts=null
+ rows=[];book.close();dismiss();$('#friends').hidden=true
+}
+function startContacts(token){
+ if(contacts||!token)return
+ clearTimeout(contactRetry)
+ const socket=contacts=new WebSocket('wss://'+backend+'/friends')
+ socket.onopen=()=>socket.send(JSON.stringify({type:'login',token}))
+ socket.onclose=e=>{
+   if(contacts!==socket)return
+   contacts=null
+   $('#feedback').textContent='正在重新连接好友服务…'
+   if(e.code===1008){stopContacts();return}
+   contactRetry=setTimeout(()=>startContacts(sessionToken()),5000)
+ }
+ socket.onmessage=e=>{
+   if(socket!==contacts)return
+   const d=JSON.parse(e.data)
+   if(d.type==='contacts'){
+     rows=d.rows
+     $('#friends').hidden=false
+     $('#feedback').textContent=''
+     drawFriends()
+   }
+   if(d.type==='note'){
+     if(book.open)$('#feedback').textContent=d.text
+     else notice(d.text)
+   }
+   if(d.type==='dismiss'&&incoming?.id===d.id)dismiss()
+   if(d.type==='incoming'){
+     if(events||auth||incoming)return
+     incoming=d
+     $('#caller').textContent=d.from
+     document.title='视频来电 · 云见'
+     book.close();bell.showModal()
+     bellTimer=setTimeout(()=>{dismiss();notice('未接来电 · '+d.from)},30000)
+     try{
+       const ctx=new AudioContext(),gain=ctx.createGain()
+       gain.gain.value=.07;gain.connect(ctx.destination)
+       for(const [offset,hz] of [[0,660],[.2,880],[.7,660],[.9,880]]){
+         const osc=ctx.createOscillator();osc.frequency.value=hz;osc.connect(gain)
+         osc.start(ctx.currentTime+offset);osc.stop(ctx.currentTime+offset+.16)
+       }
+       setTimeout(()=>ctx.close(),1300)
+     }catch{}
+   }
+ }
+}
+function drawFriends(){
+ const list=$('#roster')
+ list.replaceChildren()
+ const pending=rows.filter(r=>r.status==='received').length
+ $('#friends').textContent=pending?'好友 '+pending:'好友'
+ if(!rows.length)list.textContent='还没有好友，输入邮箱发送第一份申请。'
+ for(const {email,status} of rows){
+   const line=document.createElement('div'),label=document.createElement('span')
+   line.className='contact'
+   label.textContent=email
+   line.append(label)
+   function action(text,fn){
+     const b=document.createElement('button')
+     b.textContent=text;b.onclick=fn;line.append(b)
+   }
+   if(status==='received')action('同意',()=>contactSend({type:'accept',to:email}))
+   if(status==='friend'&&(auth?auth.host:canHost))action('呼叫',()=>{
+     book.close()
+     if(auth)ringFriend(email)
+     else enter(newRoom(),true,null,{call:email})
+   })
+   action(status==='received'?'拒绝':status==='sent'?'撤回申请':'删除',()=>{
+     if(status!=='friend'||confirm('删除好友 '+email+'？'))contactSend({type:'remove',to:email})
+   })
+   list.append(line)
+ }
+}
+$('#friends').onclick=()=>{drawFriends();book.showModal()}
+$('#bookClose').onclick=()=>book.close()
+$('#addContact').onsubmit=e=>{
+ e.preventDefault()
+ const input=$('#addContact input')
+ if(contactSend({type:'add',to:input.value.trim()}))input.value=''
+}
+$('#decline').onclick=()=>{if(incoming)respond(incoming,'decline');dismiss()}
+bell.oncancel=()=>$('#decline').click()
+$('#answer').onclick=()=>{
+ const call=incoming
+ dismiss()
+ if(call)enter(call.room,false,null,{epoch:call.epoch,incoming:call})
+}
+window.addEventListener('pagehide',stopContacts)
+window.addEventListener('pageshow',e=>{if(e.persisted)checkAccess()})
 checkAccess()
