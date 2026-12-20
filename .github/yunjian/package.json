@@ -1,0 +1,1 @@
+{"name":"yunjian","productName":"云见","version":"1.0.0","main":"desktop.cjs","scripts":{"start":"node server.mjs"}}

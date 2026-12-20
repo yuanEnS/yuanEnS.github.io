@@ -1,0 +1,26 @@
+name: 云见 Apple Silicon 安装包
+on:
+  push:
+    branches: [main]
+    paths: ['.github/yunjian/**', '.github/workflows/yunjian.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/yunjian
+          persist-credentials: false
+      - run: bash package-mac.sh
+        working-directory: .github/yunjian
+      - name: 发布安装包
+        working-directory: .github/yunjian/dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          hdiutil verify Yunjian-arm64.dmg
+          shasum -a 256 Yunjian-arm64.dmg > SHA256.txt
+          gh release create yunjian-v1.0.0 Yunjian-arm64.dmg SHA256.txt --target "$GITHUB_SHA" --title "云见 1.0.0 · 本机体验版" --notes "macOS 13 及以上，Apple 芯片。仅限同一台 Mac 上体验，未经过 Apple 公证。" --prerelease
