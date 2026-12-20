@@ -201,6 +201,7 @@ function enter(key,create=false){
     case 'full':events.close();events=null;notice('房间已满，最多 4 人');break
     case 'welcome':
       auth={id:d.id};config={iceServers:d.iceServers}
+      $('#probe').hidden=!d.host
       if(d.host)notice(d.iceServers.some(s=>s.username)?'已启用中继备用线路':'当前仅支持直连')
       history.replaceState(null,'','#'+room)
       $('#home').hidden=true;$('#call').hidden=false
@@ -223,6 +224,8 @@ function enter(key,create=false){
  }
 }
 function reset(){
+ $('#probe').hidden=true
+ $('#probeResult').textContent=''
  events?.close();events=null;auth=null
  for(const p of peers.values()){p.pc.close();p.view.box.remove()}
  peers.clear()
@@ -298,3 +301,16 @@ $('#grant').onsubmit=e=>{
 window.addEventListener('storage',e=>{if(e.key==='xiangqi:token')checkAccess()})
 window.addEventListener('focus',()=>{if(!auth&&!$('#login').hidden)checkAccess()})
 checkAccess()
+
+$('#probe').onclick=async()=>{
+ const b=$('#probe'),result=$('#probeResult'),meeting=auth
+ if(!auth||peers.size){result.textContent='请在自己单独开会时自测。';return}
+ if(!config.iceServers.some(s=>s.username)){result.textContent='未获取到中继凭据，请重新创建会议。';return}
+ b.disabled=true
+ result.textContent='正在测试合成音视频，预计需要 5 至 20 秒…'
+ try{
+   const ok=await testRelay(config.iceServers)
+   if(auth===meeting)result.textContent=ok?'中继测试通过，已收到合成音频并解码视频。':'本机未能通过中继收发音视频，请换网络再试。'
+ }catch{if(auth===meeting)result.textContent='本次自测未完成，请使用桌面版 Chrome 重试。'}
+ finally{b.disabled=false}
+}
