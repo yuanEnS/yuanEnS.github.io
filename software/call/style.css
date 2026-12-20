@@ -80,3 +80,21 @@ summary{cursor:pointer}
 #grants{max-height:160px;overflow:auto;overflow-wrap:anywhere}
 #grants .row{justify-content:space-between;margin:6px 0}
 #grants button{height:34px}
+#handoff{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:13px;border:1px solid #d5d0ff;border-radius:14px;background:#efedff;margin-bottom:16px}
+#roomHint{font:13px system-ui;color:#6257a3;margin-top:4px}
+#resume{background:#6155eb;color:white;height:42px}
+#mini{height:36px;font-size:14px;padding:0 10px}
+@media(max-width:500px){body:has(#call:not([hidden])) header strong{font-size:0;gap:0}#status{white-space:nowrap}#quality{max-width:70px}}
+.compact{background:#17192e;overflow:hidden}
+.compact header{height:36px;padding:0 8px;background:#17192e;border:0}
+.compact header a,.compact #info,.compact #quality,.compact #talk,.compact #invite,.compact #share{display:none}
+.compact #status{color:#dddff9;margin-left:4px}
+.compact #mini{margin-left:auto;background:#353854;color:white;height:28px;font-size:12px}
+.compact #call{height:calc(100dvh - 88px);padding:2px 6px}
+.compact #stage{grid-template-columns:repeat(2,1fr);gap:4px}
+.compact #stage .tile:first-child:not(:only-child){display:none}
+.compact #stage .tile:only-child,.compact #stage .tile:nth-child(2):last-child,.compact #stage .tile:nth-child(4){grid-column:1/-1}
+.compact #controls{padding:6px;gap:14px}
+.compact #controls button{height:38px;min-width:40px;padding:0 10px}
+.compact .net{font-size:10px}
+.compact #stage .tile b{font-size:11px;padding:3px 7px}

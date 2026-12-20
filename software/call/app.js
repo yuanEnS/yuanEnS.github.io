@@ -183,23 +183,27 @@ function connect(user,offer){
  if(offer)p.queue=describe().catch(()=>notice('无法发起通话'))
 }
 function count(){$('#status').textContent=room.match(/.{4}/g).join(' ')+' · '+(1+peers.size)+' 人'}
-function enter(key,create=false){
+function enter(key,create=false,resume){
  if(events)return
  if(!/^\d{12}$/.test(key))return notice('请填写 12 位房间号或邀请链接')
  room=key
  nick.value=nick.value.trim()||'访客'+Math.floor(100+Math.random()*900)
  if(!window.RTCPeerConnection)return notice('请用 Safari、Chrome 或 Edge 打开')
  const socket=events=new WebSocket('wss://'+backend+'/ws/'+room)
- socket.onopen=()=>socket.send(JSON.stringify({type:'hello',data:nick.value,token:sessionToken(),create}))
+ socket.onopen=()=>socket.send(JSON.stringify({type:'hello',data:nick.value,token:sessionToken(),create,resume}))
  socket.onclose=()=>{if(events!==socket)return;events=null;if(auth){reset();notice('连接中断，请重新加入')}else notice('无法连接房间服务')}
  events.onmessage=e=>{
    if(events!==socket)return
    const d=JSON.parse(e.data),p=peers.get(d.id)
    switch(d.type){
     case 'denied':events.close();events=null;notice(d.reason);checkAccess();break
+    case 'moved':reset();notice('会议已转到另一台设备');break
     case 'ended':reset();notice('主持人已结束会议');break
     case 'full':events.close();events=null;notice('房间已满，最多 4 人');break
     case 'welcome':
+      nick.value=d.name||nick.value
+      $('#handoff').hidden=true
+      $('#mini').hidden=false
       auth={id:d.id};config={iceServers:d.iceServers}
       $('#probe').hidden=!d.host
       if(d.host)notice(d.iceServers.some(s=>s.username)?'已启用中继备用线路':'当前仅支持直连')
@@ -224,6 +228,9 @@ function enter(key,create=false){
  }
 }
 function reset(){
+ closeMini()
+ $('#mini').hidden=true
+ $('#handoff').hidden=true
  $('#probe').hidden=true
  $('#probeResult').textContent=''
  events?.close();events=null;auth=null
@@ -263,7 +270,7 @@ async function checkAccess(action,target){
  if(auth)return
  const token=sessionToken()
  const label=$('#account')
- $('#entry').hidden=$('#admin').hidden=true
+ $('#handoff').hidden=$('#entry').hidden=$('#admin').hidden=true
  $('#login').hidden=false
  canHost=false
  label.textContent='请使用本站正式账号登录后参会。'
@@ -275,6 +282,7 @@ async function checkAccess(action,target){
    if(!r.ok)throw Error()
    const rights=await r.json()
    if(sessionToken()!==token)return
+   showActive(rights.resume)
    canHost=rights.host
    $('#login').hidden=true
    $('#entry').hidden=false
@@ -299,8 +307,7 @@ $('#grant').onsubmit=e=>{
  input.value=''
 }
 window.addEventListener('storage',e=>{if(e.key==='xiangqi:token')checkAccess()})
-window.addEventListener('focus',()=>{if(!auth&&!$('#login').hidden)checkAccess()})
-checkAccess()
+window.addEventListener('focus',()=>{if(!auth){if(!$('#login').hidden)checkAccess();else lookup()}})
 
 $('#probe').onclick=async()=>{
  const b=$('#probe'),result=$('#probeResult'),meeting=auth
@@ -314,3 +321,51 @@ $('#probe').onclick=async()=>{
  }catch{if(auth===meeting)result.textContent='本次自测未完成，请使用桌面版 Chrome 重试。'}
  finally{b.disabled=false}
 }
+
+const desktop=window.yunjianDesktop
+const mini=$('#mini')
+const handoff=$('#handoff')
+function showActive(active){
+ handoff.hidden=!active||!!events
+ if(handoff.hidden)return
+ $('#roomHint').textContent=active.room.match(/.{4}/g).join(' ')
+ $('#resume').onclick=()=>enter(active.room,false,active.id)
+}
+async function lookup(){
+ const token=sessionToken()
+ if(auth||events||document.hidden||!token||$('#entry').hidden)return
+ try{
+   const r=await fetch('https://'+backend+'/access',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{"action":"lookup"}',signal:AbortSignal.timeout(6000)})
+   if(r.status===401)return checkAccess()
+   if(r.ok&&token===sessionToken())showActive((await r.json()).resume)
+ }catch{}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)lookup()})
+setInterval(lookup,20000)
+function closeMini(){
+ desktop?.mini(false)
+ if(document.pictureInPictureElement)document.exitPictureInPicture().catch(()=>{})
+ document.body.classList.remove('compact')
+ mini.textContent='小窗'
+}
+desktop?.observe(on=>{
+ document.body.classList.toggle('compact',on)
+ panel.hidden=true
+ mini.textContent=on?'还原':'小窗'
+})
+mini.onclick=async()=>{
+ if(desktop)return desktop.mini(!document.body.classList.contains('compact'))
+ if(document.pictureInPictureElement)return closeMini()
+ const video=[...peers.values()].map(p=>p.view.video).find(v=>!v.hidden&&v.readyState>=2)||selfView.video
+ if(video.hidden||video.readyState<2)return notice('请先开启视频或等待对方画面')
+ try{
+   if(document.pictureInPictureEnabled&&video.requestPictureInPicture){
+     await video.requestPictureInPicture()
+     mini.textContent='还原'
+     video.addEventListener('leavepictureinpicture',()=>mini.textContent='小窗',{once:true})
+   }else if(video.webkitSupportsPresentationMode?.('picture-in-picture')){
+     video.webkitSetPresentationMode('picture-in-picture')
+   }else notice('当前浏览器不支持画中画，可使用桌面版置顶')
+ }catch{notice('无法开启画中画，请检查浏览器与系统权限')}
+}
+checkAccess()

@@ -11,7 +11,7 @@ app="$stage/云见.app"
 ditto build/runtime/Electron.app "$app"
 res="$app/Contents/Resources"
 mkdir "$res/app"
-cp -R public package.json server.mjs desktop.cjs "$res/app/"
+cp package.json desktop.cjs preload.cjs "$res/app/"
 cp build/runtime/LICENSE* "$res/"
 cp app.icns "$res/electron.icns"
 plist="$app/Contents/Info.plist"
@@ -19,8 +19,8 @@ setfield(){ plutil -replace "$1" -string "$2" "$plist"; }
 setfield CFBundleName 云见
 setfield CFBundleDisplayName 云见
 setfield CFBundleIdentifier local.yunjian.video
-setfield CFBundleShortVersionString 1.0.0
-setfield CFBundleVersion 1
+setfield CFBundleShortVersionString 2.0.0
+setfield CFBundleVersion 2
 setfield LSApplicationCategoryType public.app-category.social-networking
 setfield NSCameraUsageDescription 云见需要摄像头进行视频通话
 setfield NSMicrophoneUsageDescription 云见需要麦克风进行语音通话
@@ -28,4 +28,4 @@ codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$stage/Applications"
 echo "$stage" > build/latest
-hdiutil create -ov -format UDZO -volname 云见 -srcfolder "$stage" dist/Yunjian-arm64.dmg
+hdiutil create -ov -format UDZO -volname 云见 -srcfolder "$stage" dist/Yunjian-2-arm64.dmg
