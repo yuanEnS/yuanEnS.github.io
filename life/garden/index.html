@@ -18,6 +18,19 @@
 <link rel="stylesheet" href="/life/life.css?v=13">
 <link rel="stylesheet" href="/life/leaflet/leaflet.css">
 <style>
+#trip-panel { background:var(--card); padding:16px; border:1px solid var(--rule); border-radius:14px; margin-bottom:18px }
+#trip-panel summary { font-weight:bold; cursor:pointer }
+.trip-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 }
+.trip-row .field, .trip-row input[type=file] { flex:1 1 124px; min-width:90px; max-width:100%; margin:0 }
+.trip-row input[type=number] { width:54px }
+.trip-row input,.trip-row select { font:inherit; border:1px solid var(--rule); border-radius:8px; background:var(--card); color:inherit; padding:6px }
+.trip-row input[type=color] { padding:2px; height:36px }
+#trip-preview { max-height:50vh; overflow:auto }
+.trip-check { padding:12px 0; border-top:1px solid var(--rule) }
+#trip-input { width:100%; box-sizing:border-box; margin:8px 0 }
+.city-tabs button { max-width:100%; overflow-wrap:anywhere }
+.city-map .leaflet-tile { max-width:none!important; max-height:none!important }
+
 .city-wrap { margin: 0 calc(50% - min(50vw - 12px, 600px)) 26px }
 .city-map { height: 65vh; min-height: 340px; max-height: 760px; border-radius: 16px; isolation:isolate; z-index:0 }
 .city-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px }
@@ -58,6 +71,22 @@
     </div>
   </div>
 
+  <details id="trip-panel" hidden>
+    <summary>规划行程 · 导入攻略</summary>
+    <div class="trip-row"><input class="field" id="trip-city" aria-label="目的地" placeholder="目的地，如南京" maxlength="40"><button id="trip-locate">定位城市</button>
+    <label><input id="trip-size" type="number" min="1" max="60" aria-label="行程天数"> 天</label></div>
+    <div id="trip-matches"></div><div id="trip-days"></div>
+    <button id="trip-save" class="primary">保存行程设置</button>
+    <h3>导入地点</h3>
+    <p class="hint">可粘贴带时间的 Markdown，或选择 Markdown、GeoJSON、KML 文件。地图文件只提取点位。位置不确定时，查找地名或在地图上点选。导入后沿用本园地的可见范围。</p>
+    <div class="trip-row"><button id="trip-copy">复制 AI 攻略提示词</button><input id="trip-file" aria-label="选择攻略文件" type="file" accept=".txt,.md,.markdown,.json,.geojson,.kml"></div>
+    <textarea id="trip-input" class="field" rows="5" aria-label="粘贴攻略" placeholder="## D1 老城漫步&#10;08:30 | 市场 | 45分钟 | 免费 | 尝尝早点&#10;10:00 博物馆&#10;## D2 2027-05-02 湖边散步"></textarea>
+    <label class="trip-row">配套坐标文件（可选）<input type="file" id="trip-coords" accept=".geojson,.json,.kml"></label>
+    <p class="hint">可同时提供同名点位，自动匹配唯一坐标。纯文本也可在每行备注后加一列「经度,纬度」。</p>
+    <button id="trip-parse">识别并预览</button>
+    <p id="trip-msg" role="status"></p><div id="trip-preview"></div>
+    <button hidden class="primary" id="trip-import">确认导入勾选地点</button>
+  </details>
   <section class="globe-wrap" id="map-wrap" hidden aria-label="旅行地图">
     <div class="globe trip-map" id="map"></div>
     <div class="globe-foot">
@@ -151,6 +180,10 @@
       <div class="place-results" id="place-results" role="list"></div>
       <p class="hint">搜不到就在上面的地图上点一下。外国地名用英文搜更准。地点数据 © OpenStreetMap。</p>
     </div>
+    <div id="trip-fields" hidden>
+      <div class="trip-row"><select id="stop-day" aria-label="选择行程日"></select><label>第 <input type="number" id="stop-order" min="1" max="999"> 站</label><label>抵达 <input type="time" id="stop-time"></label></div>
+      <div class="trip-row"><input class="field" id="stop-duration" maxlength="40" placeholder="停留时长" aria-label="停留时长"><input class="field" id="stop-cost" maxlength="40" placeholder="预计费用" aria-label="费用"></div>
+    </div>
     <input class="field" id="item-title" maxlength="100" autocomplete="off">
     <div class="field-row">
       <label id="date-label">日期 <input class="field" id="item-date" type="date"></label>
@@ -226,7 +259,8 @@
 <script src="/life/geo-draw.js?v=3"></script>
 <script src="/life/garden-map.js?v=5"></script>
 <script src="/life/leaflet/leaflet.js"></script>
-<script src="/life/city-map.js?v=1"></script>
+<script src="/life/city-map.js?v=2"></script>
+<script src="/life/itinerary.js?v=1"></script>
 <script src="/life/lunar.js?v=2"></script>
 <script src="/life/cycle.js?v=1"></script>
 <script src="/life/images.js?v=2"></script>
@@ -422,8 +456,7 @@
 
   function ensureMap() {
     if (map) return map;
-    const local = data.garden.kind === 'travel' && window.L && window.cityMap &&
-      data.items.some(x => stopGroup(x) !== '其他');
+    const local = window.L && window.cityMap && (data.garden.kind === 'guide' || data.items.some(x => stopGroup(x) !== '其他'));
     map = (local ? cityMap : gardenMap)($('map'), {
       onPin: item => {
         const article = document.getElementById(`item-${item.id}`);
@@ -444,10 +477,11 @@
   const newestFirst = items => [...items].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
 
   function showGuide(items) {
-    const stops = [...items].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.id - b.id);
-    ensureMap().setPins(stops);
+    const stops = [...items].sort((a, b) => (a.stop?.day || 99) - (b.stop?.day || 99) ||
+      (a.stop?.order || 999) - (b.stop?.order || 999) || (a.date || '9999').localeCompare(b.date || '9999') || a.id - b.id);
+    ensureMap().setPins(stops, data.garden.itinerary);
     $('map-wrap').querySelector('.heat-key').hidden = true;
-    $('map-hint').textContent = `计划 ${items.length} 站 · 点地图标记查看攻略。位置会精确保存，公开前请检查隐私。`;
+    $('map-hint').textContent = `计划 ${items.length} 站 · 选择日期放大路线，点图钉查看详情。连线仅表示顺序。位置会精确保存，公开前请检查隐私。`;
     $('transfer').hidden = !items.length;
     $('transfer-status').textContent = '';
     $('stops').replaceChildren(...stops.map((item,i) => {
@@ -458,15 +492,39 @@
       label.append(box, ` ${i+1}. ${item.title} · ${item.date || '日期待定'}`);
       return label;
     }));
+    const positions = new Map();
     return stops.map((item,i) => {
       const node = story(item);
-      node.querySelector('time').prepend(`第 ${i+1} 站 · ${item.date ? '' : '日期待定 · '}`);
+      const group = stopGroup(item);
+      positions.set(group, (positions.get(group)||0)+1);
+      if(item.stop) node.querySelector('time').textContent = [group, '第 '+positions.get(group)+' 站', item.date, item.stop.time, item.stop.duration, item.stop.cost, byline(item)].filter(Boolean).join(' · ');
+      else node.querySelector('time').prepend(`第 ${i+1} 站 · ${item.date ? '' : '日期待定 · '}`);
+      if (canWrite() && item.stop) {
+        for (const delta of [-1,1]) {
+          const adjacent = stops[i+delta];
+          if (adjacent?.stop?.day !== item.stop.day) continue;
+          const move = el('button','link-button',delta<0?'↑ 上移':'↓ 下移');
+          move.type='button';
+          move.onclick=async()=>{
+            const ids=stops.filter(x=>x.stop?.day===item.stop.day).map(x=>x.id);
+            const j=ids.indexOf(item.id);
+            [ids[j],ids[j+delta]]=[ids[j+delta],ids[j]];
+            move.disabled=true;
+            try {
+              await api('/garden/reorder',{garden:data.garden.id,day:item.stop.day,ids});
+              await load();
+              $('item-'+item.id).scrollIntoView({block:'center'});
+            } catch(e) {alert(errorText(e));move.disabled=false;}
+          };
+          node.querySelector('.trip-actions')?.append(move);
+        }
+      }
       const link = el('a','link-button','在 Google 地图查看');
       link.href = `https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lon}`;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       node.append(link);
-      if (i > 0) {
+      if (i > 0 && item.stop?.day !== 0 && stops[i-1].stop?.day === item.stop?.day) {
         const previous = stops[i - 1];
         const route = el('a', 'link-button', '从上一站出发');
         route.href = `https://www.google.com/maps/dir/?api=1&origin=${previous.lat},${previous.lon}&destination=${item.lat},${item.lon}`;
@@ -675,6 +733,7 @@
 
   function resetForm() {
     editing = null;
+    fillStop();
     picked = null;
     pickedLabel = '';
     if (map) map.setPick(null);
@@ -709,6 +768,7 @@
 
   function startEdit(item) {
     editing = item;
+    fillStop(item);
     $('item-title').value = item.title;
     $('item-body').value = item.body;
     $('item-date').value = (item.date || '').startsWith('--') ? '' : item.date;
@@ -1064,6 +1124,7 @@
 
   async function load() {
     data = await api(`/garden/view?id=${encodeURIComponent(gardenId)}`);
+    setupTrip();
     showHead();
     showItems();
     showChildren();
@@ -1148,6 +1209,13 @@
       ...(picked || {}),
     };
     if (data.garden.kind === 'wish' && body.done && !body.date) body.date = today();
+    if(data.garden.kind==='guide'){
+      body.stop={day:+$('stop-day').value, order:+$('stop-order').value, time:$('stop-time').value,
+        duration:$('stop-duration').value, cost:$('stop-cost').value};
+      if(body.stop.day > (data.garden.itinerary?.days.length || 1)){
+        $('item-message').textContent='请先在上方保存行程天数。';button.disabled=false;return;
+      }
+    }
     let remind;
     if (data.garden.kind === 'dates') {
       body.date_type = radio('date-type');
