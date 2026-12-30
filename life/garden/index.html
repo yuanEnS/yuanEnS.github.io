@@ -16,6 +16,14 @@
 <meta name="theme-color" content="#FBF6EE">
 <link rel="stylesheet" href="/life/fonts/kai.css">
 <link rel="stylesheet" href="/life/life.css?v=13">
+<style>
+#transfer { padding:14px; border:1px solid currentColor; border-radius:12px; margin:16px 0 }
+#transfer summary { cursor:pointer; font-weight:bold }
+#transfer label { display:block; margin:10px 0 }
+#stops { max-height:240px; overflow:auto }
+#transfer .field { max-width:100%; box-sizing:border-box }
+.items-guide .trip-actions { flex-wrap:wrap }
+</style>
 </head>
 <body>
 <div class="page">
@@ -89,6 +97,15 @@
   </section>
 
   <p class="progress" id="progress" hidden></p>
+  <details id="transfer" hidden>
+    <summary>选择地点导入旅行地图</summary>
+    <p class="hint">保留攻略原文。只复制地名和位置，按旅行地图的精度保存，不复制笔记、照片或计划日期。</p>
+    <div id="stops"></div>
+    <label>导入到 <select class="field" id="destination"></select></label>
+    <label>实际到访日期（可不填）<input class="field" type="date" id="visited"></label>
+    <div class="buttons"><button type="button" class="primary" id="transfer-go">导入所选地点</button></div>
+    <p role="status" id="transfer-status"></p>
+  </details>
   <div id="items"></div>
 
   <section class="children" id="children-wrap" hidden aria-labelledby="children-title">
@@ -102,6 +119,7 @@
           <label><input type="radio" name="child-kind" value="notes" checked><b>其他</b><small>自己起名，写文章、随笔</small></label>
           <label><input type="radio" name="child-kind" value="wish"><b>心愿单</b><small>想做的事，一件件勾掉</small></label>
           <label><input type="radio" name="child-kind" value="travel"><b>旅行地图</b><small>标出去过的地方，写旅行故事</small></label>
+          <label><input type="radio" name="child-kind" value="guide"><b>旅行攻略</b><small>收藏地点、安排路线，去过后导入旅行地图</small></label>
           <label><input type="radio" name="child-kind" value="dates"><b>纪念日</b><small>记住重要的日子</small></label>
         </fieldset>
         <input class="field" id="child-title" maxlength="40" placeholder="起个名字，比如：2024 欧洲" aria-label="小园地的名字" autocomplete="off" required>
@@ -195,7 +213,7 @@
 <script src="/life/life.js"></script>
 <script src="/life/geo.js"></script>
 <script src="/life/geo-draw.js?v=3"></script>
-<script src="/life/garden-map.js?v=4"></script>
+<script src="/life/garden-map.js?v=5"></script>
 <script src="/life/lunar.js?v=2"></script>
 <script src="/life/cycle.js?v=1"></script>
 <script src="/life/images.js?v=2"></script>
@@ -206,6 +224,11 @@
     wish: {
       seal: '愿', add: '许个心愿', title: '想做的事', date: '实现的日子', body: '为什么想做、想和谁一起（可不填）',
       empty: '还没有心愿。',
+    },
+    guide: {
+      seal: '游', add: '添加一站', title: '景点、餐厅或住处', date: '计划日期（可不填）',
+      body: '记下交通、开放时间、费用和想做的事。空一行分段。',
+      empty: '还没安排地点。',
     },
     travel: {
       seal: '行', add: '记一个地方', title: '地方，比如：京都', date: '去的日子', body: '旅行故事。空一行就是新的一段。',
@@ -221,7 +244,7 @@
       empty: '还没有文章。', name: '其他',
     },
   };
-  const KIND_NAME = { wish: '心愿单', travel: '旅行地图', dates: '纪念日', notes: '', cycle: '经期记录' };
+  const KIND_NAME = { wish: '心愿单', travel: '旅行地图', guide: '旅行攻略', dates: '纪念日', notes: '', cycle: '经期记录' };
 
   let data = null; // 接口返回的 { garden, members, items }
   let editing = null; // 正在改的条目
@@ -230,6 +253,7 @@
   let pickedLabel = ''; // 搜索选中的地方的全名
   const openStories = new Set(); // 展开了的旅行故事，保存后重画时保持展开
 
+  const hasMap = type => type === 'travel' || type === 'guide';
   const canWrite = () => ['owner', 'member'].includes(data.garden.role);
   const kind = () => KIND[data.garden.kind];
 
@@ -404,6 +428,98 @@
   // 新的在前面，没填日期的放最后
   const newestFirst = items => [...items].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
 
+  function showGuide(items) {
+    const stops = [...items].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.id - b.id);
+    ensureMap().setPins(stops);
+    $('map-wrap').querySelector('.heat-key').hidden = true;
+    $('map-hint').textContent = `计划 ${items.length} 站 · 点地图标记查看攻略。位置会精确保存，公开前请检查隐私。`;
+    $('transfer').hidden = !items.length;
+    $('transfer-status').textContent = '';
+    $('stops').replaceChildren(...stops.map((item,i) => {
+      const label = el('label');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.value = item.id;
+      label.append(box, ` ${i+1}. ${item.title} · ${item.date || '日期待定'}`);
+      return label;
+    }));
+    return stops.map((item,i) => {
+      const node = story(item);
+      node.querySelector('time').prepend(`第 ${i+1} 站 · ${item.date ? '' : '日期待定 · '}`);
+      const link = el('a','link-button','在 Google 地图查看');
+      link.href = `https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lon}`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      node.append(link);
+      if (i > 0) {
+        const previous = stops[i - 1];
+        const route = el('a', 'link-button', '从上一站出发');
+        route.href = `https://www.google.com/maps/dir/?api=1&origin=${previous.lat},${previous.lon}&destination=${item.lat},${item.lon}`;
+        route.target = '_blank';
+        route.rel = 'noopener noreferrer';
+        node.append('　', route);
+      }
+      return node;
+    });
+  }
+
+  $('transfer').addEventListener('toggle', async () => {
+    if (!$('transfer').open || $('transfer').dataset.busy) return;
+    const dest = $('destination');
+    dest.replaceChildren();
+    $('transfer-go').disabled = true;
+    $('transfer-status').textContent = '正在读取旅行地图…';
+    try {
+      const { list } = await api('/garden/maps');
+      for (const m of list) {
+        const scope = m.public ? '公开' : m.shared ? '共享' : '私人';
+        dest.add(new Option(`${m.path}（${scope} · ${m.owner}）`, m.id));
+      }
+      dest.add(new Option('新建私人旅行地图', 'new'));
+      $('transfer-status').textContent = '';
+      $('transfer-go').disabled = false;
+    } catch (err) { $('transfer-status').textContent = errorText(err); }
+  });
+
+  $('transfer-go').addEventListener('click', async () => {
+    const dest = $('destination'), status = $('transfer-status');
+    const ids = new Set([...$('stops').querySelectorAll('input:checked')].map(b => Number(b.value)));
+    const chosen = data.items.filter(item => ids.has(item.id));
+    if (!chosen.length) { status.textContent = '请先勾选想导入的地点。'; return; }
+    const date = $('visited').value;
+    if (!$('visited').reportValidity()) return;
+    if (!confirm(`将 ${chosen.length} 站的名称和位置导入「${dest.selectedOptions[0].text}」？`)) return;
+    const button = $('transfer-go');
+    button.disabled = true;
+    $('transfer').dataset.busy = '1';
+    let count = 0;
+    try {
+      let id = dest.value;
+      if (id === 'new') {
+        const created = await api('/garden/save', {kind:'travel', title:'我的旅行地图', public:false});
+        id = created.id;
+        dest.add(new Option('我的旅行地图（私人）', id));
+        dest.value = id;
+      }
+      const { items, garden } = await api('/garden/view?id=' + id);
+      if (garden.kind !== 'travel') throw new Error('请选择旅行地图');
+      const key = p => JSON.stringify([p.title, Math.round(p.lat*100), Math.round(p.lon*100), p.date || '']);
+      const seen = new Set(items.map(key));
+      for (const {title, lat, lon} of chosen) {
+        const place = {garden:Number(id), title, lat, lon, date};
+        if (seen.has(key(place))) continue;
+        status.textContent = '正在导入 ' + title;
+        await api('/garden/item', place);
+        seen.add(key(place));
+        count++;
+      }
+      const link = el('a', '', '查看旅行地图');
+      link.href = '/life/garden/?id=' + id;
+      status.replaceChildren(`已导入 ${count} 站，跳过重复 ${chosen.length-count} 站。 `, link);
+    } catch (err) { status.textContent = `已导入 ${count} 站。` + errorText(err); }
+    finally { delete $('transfer').dataset.busy; button.disabled = false; }
+  });
+
   function showTravel(items) {
     $('map-wrap').hidden = false;
     const been = ensureMap().setPins(items);
@@ -564,7 +680,7 @@
   }
 
   function showPick() {
-    if (data.garden.kind !== 'travel') return;
+    if (!hasMap(data.garden.kind)) return;
     $('pick-text').textContent = picked
       ? `${pickedLabel ? `已选：${pickedLabel}。` : '已选好地方，地图上的红圈就是。'}点地图别处可以改。`
       : '搜一下，或者在上面的地图上点一下，选出这个地方。';
@@ -591,7 +707,7 @@
     $('item-delete').hidden = !(item.mine || data.garden.role === 'owner');
     images.refresh();
     $('item-message').textContent = '';
-    if (data.garden.kind === 'travel') {
+    if (hasMap(data.garden.kind)) {
       picked = { lat: item.lat, lon: item.lon };
       pickedLabel = '';
       map.setPick(item.lat, item.lon);
@@ -892,9 +1008,9 @@
       return;
     }
     const items = data.items;
-    $('map-wrap').hidden = type !== 'travel';
+    $('map-wrap').hidden = !hasMap(type);
     $('progress').hidden = true;
-    const show = { wish: showWish, travel: showTravel, dates: showDates, notes: showNotes }[type];
+    const show = { wish: showWish, travel: showTravel, guide: showGuide, dates: showDates, notes: showNotes }[type];
     const nodes = show(items);
     if (!nodes.length) nodes.push(el('p', 'empty', canWrite() ? `${kind().empty}在下面添第一条吧。` : kind().empty));
     $('items').className = `items items-${type}`;
@@ -914,9 +1030,9 @@
     $('item-body').rows = type === 'notes' ? 12 : 5;
     $('done-wrap').hidden = type !== 'wish';
     $('date-extra').hidden = type !== 'dates';
-    $('pick-text').hidden = type !== 'travel';
-    $('place-search').hidden = type !== 'travel';
-    if (type === 'travel') ensureMap().picking(canWrite());
+    $('pick-text').hidden = !hasMap(type);
+    $('place-search').hidden = !hasMap(type);
+    if (hasMap(type)) ensureMap().picking(canWrite());
     if (canWrite()) api('/life/level').then(images.setLevel).catch(() => {});
   }
 
@@ -1050,7 +1166,7 @@
     button.disabled = true;
     results.replaceChildren(el('p', 'hint', '正在搜…'));
     try {
-      const { list } = await api(`/garden/geo?q=${encodeURIComponent(q)}`);
+      const { list } = await api(`/garden/geo?q=${encodeURIComponent(q)}&guide=${data.garden.kind === 'guide' ? 1 : 0}`);
       results.replaceChildren(...(list.length ? list.map(place => {
         const choice = el('button', 'place-choice');
         choice.type = 'button';

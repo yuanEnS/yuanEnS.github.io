@@ -43,6 +43,7 @@
         <legend>种什么</legend>
         <label><input type="radio" name="kind" value="wish" checked><b>心愿单</b><small>想做的事，一件件勾掉</small></label>
         <label><input type="radio" name="kind" value="travel"><b>旅行地图</b><small>在地图上标出去过的地方，写下旅行故事</small></label>
+        <label><input type="radio" name="kind" value="guide"><b>旅行攻略</b><small>收藏地点、安排路线，去过后导入旅行地图</small></label>
         <label><input type="radio" name="kind" value="dates"><b>纪念日</b><small>记住重要的日子，数着过了多少天</small></label>
         <label><input type="radio" name="kind" value="notes"><b>其他</b><small>自己起名，写文章、随笔，里面还能再开小园地</small></label>
         <label><input type="radio" name="kind" value="cycle"><b>经期记录</b><small>记下每次月经，预测下一次，可以邮件提醒；只有你自己看得到</small></label>
@@ -91,7 +92,7 @@
     list.firstChild.append(' ', link);
   }
 
-  const KINDS = { wish: ['愿', '心愿单'], travel: ['行', '旅行地图'], dates: ['念', '纪念日'], notes: ['记', ''], cycle: ['月', '经期记录'] };
+  const KINDS = { wish: ['愿', '心愿单'], travel: ['行', '旅行地图'], guide: ['游', '旅行攻略'], dates: ['念', '纪念日'], notes: ['记', ''], cycle: ['月', '经期记录'] };
 
   function gardenCard(garden, { owned = true, invite = false } = {}) {
     const card = document.createElement(invite ? 'div' : 'a');

@@ -276,7 +276,7 @@ function gardenMap(root, { onPin, onPick } = {}) {
     if (!pickable || !onPick || e.target.closest('.map-zoom')) return;
     const { lat, lon } = spotAt(e);
     setPick(lat, lon);
-    onPick(Math.round(lat * 100) / 100, Math.round(lon * 100) / 100);
+    onPick(lat, lon);
   });
 
   new ResizeObserver(() => {
