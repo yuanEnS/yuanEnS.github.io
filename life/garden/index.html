@@ -16,7 +16,18 @@
 <meta name="theme-color" content="#FBF6EE">
 <link rel="stylesheet" href="/life/fonts/kai.css">
 <link rel="stylesheet" href="/life/life.css?v=13">
+<link rel="stylesheet" href="/life/leaflet/leaflet.css">
 <style>
+.city-wrap { margin: 0 calc(50% - min(50vw - 12px, 600px)) 26px }
+.city-map { height: 65vh; min-height: 340px; max-height: 760px; border-radius: 16px; isolation:isolate; z-index:0 }
+.city-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px }
+.city-tabs button { font: bold 15px sans-serif; border: 1px solid var(--route); color:var(--route); background:white; padding:8px 13px; border-radius:20px; cursor:pointer }
+.city-tabs button[aria-pressed=true] { background:var(--route); color:white; text-decoration:underline }
+.city-pin span { display:grid; place-items:center; width:30px; height:30px; border:2px solid white; box-sizing:border-box; border-radius:50% 50% 0 50%; transform:rotate(45deg); box-shadow:3px 4px 7px #0004 }
+.city-pin b { transform:rotate(-45deg); color:white; font:bold 15px sans-serif }
+.city-map .leaflet-popup-content { font:15px/1.6 sans-serif; overflow-wrap:anywhere }
+.city-map .leaflet-popup-content p { margin:8px 0 }
+
 #transfer { padding:14px; border:1px solid currentColor; border-radius:12px; margin:16px 0 }
 #transfer summary { cursor:pointer; font-weight:bold }
 #transfer label { display:block; margin:10px 0 }
@@ -214,6 +225,8 @@
 <script src="/life/geo.js"></script>
 <script src="/life/geo-draw.js?v=3"></script>
 <script src="/life/garden-map.js?v=5"></script>
+<script src="/life/leaflet/leaflet.js"></script>
+<script src="/life/city-map.js?v=1"></script>
 <script src="/life/lunar.js?v=2"></script>
 <script src="/life/cycle.js?v=1"></script>
 <script src="/life/images.js?v=2"></script>
@@ -409,7 +422,9 @@
 
   function ensureMap() {
     if (map) return map;
-    map = gardenMap($('map'), {
+    const local = data.garden.kind === 'travel' && window.L && window.cityMap &&
+      data.items.some(x => stopGroup(x) !== '其他');
+    map = (local ? cityMap : gardenMap)($('map'), {
       onPin: item => {
         const article = document.getElementById(`item-${item.id}`);
         if (!article) return;
@@ -522,7 +537,13 @@
 
   function showTravel(items) {
     $('map-wrap').hidden = false;
-    const been = ensureMap().setPins(items);
+    if (ensureMap().city) {
+      const ordered = [...items].sort((a,b) => a.title.localeCompare(b.title, 'en', { numeric:true }));
+      map.setPins(ordered);
+      $('map-hint').textContent = '选择天数放大当天行程，点图钉查看详情。连线只表示先后顺序，街区位置仅供参考。';
+      return ordered.map(story);
+    }
+    const been = map.setPins(items);
     const regions = [
       been.countries ? `${been.countries} 个国家` : '',
       been.provinces ? `中国的 ${been.provinces} 个省份` : '',
